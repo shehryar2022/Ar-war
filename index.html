@@ -553,12 +553,84 @@ button:disabled{filter:saturate(.37);opacity:.54;cursor:default;pointer-events:n
 }
 </style>
 </head><body>
+<style>
+#faultBox{background:#091d30;color:#ecf7ff;width:min(94vw,540px);border:1px solid #42617c;border-radius:14px;padding:16px;max-height:92dvh;overflow:auto;box-shadow:0 14px 60px #0009}
+#faultBox::backdrop{background:#020912c9}
+#faultBox header,#faultBox footer{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#faultBox button,#faultLogin{min-height:42px;padding:0 12px;border-radius:6px;font:bold 14px system-ui;color:white;background:#21405a}
+#faultBox button:disabled{opacity:.45}
+#faultBox #faultCopy{background:#54eed0;color:#082034}
+#faultBox p{font:14px/1.4 system-ui;color:#bcd3eb;margin:6px 0}
+#faultLog{display:block;resize:none;user-select:text;-webkit-user-select:text;touch-action:pan-y;white-space:pre-wrap;overflow-wrap:anywhere;color:#d7ecff;background:#041221;border:1px solid #254158;padding:10px;width:100%;height:clamp(90px,41dvh,360px);font:13px/1.5 monospace;border-radius:6px;margin:10px 0}
+#faultLogin{position:absolute;top:max(6px,env(safe-area-inset-top));left:max(6px,env(safe-area-inset-left));z-index:6;background:#081c32db;min-height:34px;font-size:12px}
+#faultAlert{position:fixed;z-index:2147483647;left:50%;translate:-50% 0;top:max(8px,env(safe-area-inset-top));background:#391922;color:white;border:1px solid #ff8579;border-radius:8px;padding:10px 14px;font:600 14px/1.35 system-ui;width:min(88vw,460px);text-align:left;box-shadow:0 6px 24px #0006;overflow-wrap:anywhere}
+#faultAlert[hidden]{display:none}
+body:has(#loginScreen:not([hidden])) #faultAlert{top:calc(48px + env(safe-area-inset-top))}
+</style>
+<button id="faultAlert" hidden role="alert"></button>
+<dialog id="faultBox" aria-labelledby="faultTitle">
+<header><h2 id="faultTitle">Error history</h2><button id="faultClose">Close</button></header>
+<p>Last 40 errors on this device. Review before sharing.</p>
+<textarea id="faultLog" readonly aria-label="Error details" spellcheck="false"></textarea>
+<footer><button id="faultClear">Clear</button><button id="faultCopy">Copy errors</button></footer>
+<p id="faultStatus" role="status"></p>
+</dialog>
+<script>
+(()=>{
+ const el=id=>document.getElementById('fault'+id),box=el('Box'),log=el('Log'),banner=el('Alert'),key='strikebeam.errors.1';
+ let rows=[],timer;
+ try{const saved=JSON.parse(localStorage.getItem(key));if(Array.isArray(saved))rows=saved.filter(x=>typeof x?.msg==='string'&&typeof x.time==='string').slice(0,40)}catch{}
+ const clean=x=>String(x).slice(0,4000)
+ .replace(/(?:data|blob|https?|file):[^\s)]+/gi,'[url]')
+ .replace(/[\w.+-]+@[\w.-]+/g,'[email]')
+ .replace(/(?:bearer|authorization|password|token|apiKey|uid|callsign|room code|sessionToken)["'\s:=]+[^,;\n]+/gi,'[private]')
+ .replace(/\b[A-Z2-9]{8}\b/g,'[code]').replace(/[\w-]{24,}/g,'[id]').slice(0,500);
+ function refresh(){
+  log.value=rows.length?rows.map(x=>x.time+'  '+x.info+'\n'+x.msg+(x.count>1?'  ×'+x.count:'')).join('\n\n'):'No errors recorded.';
+  el('Copy').disabled=el('Clear').disabled=!rows.length;
+  el('Status').textContent='';
+ }
+ function save(){try{localStorage.setItem(key,JSON.stringify(rows))}catch{}}
+ function report(area,e,where=''){
+  try{
+   const msg=clean([e?.code,e?.message||String(e||'Unknown error'),where,e?.stack?.split?.('\n').slice(1,4).join('\n')].filter(Boolean).join(' '));
+   const info='v3.0.2 · '+area+' · '+(navigator.onLine?'online':'offline')+' · '+innerWidth+'×'+innerHeight;
+   const last=rows[0],now=Date.now(),repeat=last?.msg===msg&&last.info===info&&now-Date.parse(last.time)<10000;
+   if(repeat)last.count++;else rows.unshift({msg,info,count:1});
+   rows[0].time=new Date(now).toISOString();rows.length=Math.min(rows.length,40);save();
+   if(box.open){refresh();return}
+   if(repeat)return;
+   banner.textContent='⚠ '+area+' · '+msg.split('\n')[0].slice(0,84)+'  › View errors';
+   banner.hidden=false;clearTimeout(timer);timer=setTimeout(()=>banner.hidden=true,5500);
+  }catch{}
+ }
+ window.sbReport=report;
+ window.sbErrors=banner.onclick=()=>{banner.hidden=true;refresh();box.showModal()};box.addEventListener('keydown',e=>e.stopPropagation());
+ el('Close').onclick=()=>box.close();
+ el('Clear').onclick=()=>{rows=[];save();refresh()};
+ el('Copy').onclick=async()=>{
+  const status=el('Status');
+  try{await navigator.clipboard.writeText(log.value);status.textContent='Copied'}catch{
+   log.focus();log.select();log.setSelectionRange(0,log.value.length);status.textContent='Select the text and copy it manually.';
+   try{if(document.execCommand('copy'))status.textContent='Copied'}catch{}
+  }
+ };
+ addEventListener('error',e=>{
+  if(e.target===window)report('Game',e.error||e.message,'line '+e.lineno+':'+e.colno);
+  else if(['IMG','SCRIPT','LINK','VIDEO','AUDIO'].includes(e.target?.tagName))report('Asset',e.target.tagName+' failed to load');
+ },true);
+ addEventListener('unhandledrejection',e=>report('Promise',e.reason));
+ addEventListener('offline',()=>report('Network','Connection lost'));
+ const original=console.error.bind(console);
+ console.error=(...args)=>{original(...args);report('Console',args.find(a=>a instanceof Error)||args.filter(a=>typeof a==='string').join(' '))};
+})();
+</script>
 <main id="app">
 <div id="netBanner" hidden role="status">Offline · Reconnecting to live room server…</div>
 <div id="updateGate" hidden role="alertdialog" aria-modal="true" aria-label="Mandatory update required"></div>
 <section id="loginScreen" aria-label="Player login">
  <div class="bay"></div>
- <div class="signArt">
+ <button id="faultLogin" onclick="sbErrors()">Errors</button><div class="signArt">
  <div class="signMark"><img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1NCA1MCI+PHBhdGggZmlsbD0iI2ZmY2IyOCIgZD0iTTE0IDNINTNMNDQgMTNIMjBMMTYgMjBINDNMMTMgNDlMMjEgMzBIMFoiLz48cGF0aCBmaWxsPSIjZmZjYjI4IiBkPSJNMzkgMzFMNDggMjFMMzkgNDNIMjRaIi8+PC9zdmc+Cg==" alt=""> STRIKEBEAM <b>AR</b></div>
  <h1>Live camera<br><em>combat</em></h1>
  <p>Up to 10 friends · Same network · Live AR</p>
@@ -718,12 +790,14 @@ export function buildStats(g,k=starter(g)){
  kick:g.kick*[1,.75,1,1.1][m]*(h===1?.7:1)*[1,1.15,.85][t],zoom:[1.2,1.5,2,3][s],laser:h===3,silenced:m===2};
 }
 export function newPlayer(){
- return {gun:0,mode:0,balance:1250,mods:{},owned:[],xp:0,mastery:{},matches:0,kills:0,crits:0,bestCombo:0,best:[0],wins:0,duelWins:0,duelMatches:0,duelKills:0,records:[],callsign:'Ranger',awards:[],options:{sound:true,haptics:true,gyro:true,assist:true,speed:1,quality:'Auto'}};
+ return {gun:0,mode:0,balance:50,mods:{},owned:[],xp:0,mastery:{},matches:0,kills:0,crits:0,bestCombo:0,best:[0],wins:0,duelWins:0,duelMatches:0,duelKills:0,records:[],callsign:'Ranger',awards:[],options:{sound:true,haptics:true,gyro:true,assist:true,speed:1,quality:'Auto'}};
 }
 export const LEVEL=x=>1+Math.floor(x/500);
 export const format=n=>Number(n).toLocaleString('en-US');
 export const clock=s=>Math.floor(Math.ceil(s)/60)+':'+String(Math.ceil(s)%60).padStart(2,0);
-export const missions=[['First contact','Play a match','matches',1,100],['Dead center','Hit 15 targets','crits',15,180],['Chain reaction','Reach a 6× combo','bestCombo',6,250],['Range master','Destroy 50 training drones','kills',50,350],['Squad champion','Win 3 live shooting matches','duelWins',3,450]];
+export const liveCredits=(win,kills)=> (win?15:3)+2*Math.min(win?4:3,Math.max(0,Math.floor(kills||0)));
+export const trainingCredits=(won,kills)=> (won?4:0)+Math.min(4,Math.max(0,Math.floor(kills/5)));
+export const missions=[['First contact','Play a match','matches',1,5],['Dead center','Hit 15 targets','crits',15,10],['Chain reaction','Reach a 6× combo','bestCombo',6,15],['Range master','Destroy 50 training drones','kills',50,20],['Squad champion','Win 3 live shooting matches','duelWins',3,25]];
 </script>
 <script type="text/plain" data-module="models.js">import * as T from './lib/three.module.min.js';
 import {RoundedBoxGeometry} from './lib/RoundedBoxGeometry.js';
@@ -2054,8 +2128,8 @@ export class Battle{
    this.motionTimer=setTimeout(()=>{
     if(!this.dead&&this.s.live&&!this.motionActive)this.hooks.toast('Camera on · Drag or use joystick to aim');
    },2100);
-  }catch{
-   if(this.requested&&!this.dead)this.fallback('Camera unavailable. Playing in the virtual arena.');
+  }catch(e){
+   if(this.requested&&!this.dead){window.sbReport('Training camera',e);this.fallback('Camera unavailable. Playing in the virtual arena.')}
   }
  }
  stopCamera(){
@@ -2434,7 +2508,7 @@ export const slots=Array.from({length:10},(_,i)=>'p'+i);
 export const people=s=>slots.filter(k=>s[k]?.uid&&s[k].uid!=='-');
 export const alive=s=>people(s).filter(k=>s[k].hp>0);
 export const seat=(s,uid)=>people(s).find(k=>s[k].uid===uid);
-export const VERSION='3.0.1';
+export const VERSION='3.0.2';
 export const weapons=[30,1640,28,2050,36,1850,32,1400,27,1680,32,1920,38,1350,44,1580,48,1880,32,1100,30,1520,39,1650,8,2000,6,1800,12,2450,8,2350,10,2180,5,1720,6,2200,14,2050,5,2850,9,2170,21,1750,7,2470,17,1020,6,1670,24,1280,12,1260,5,1590,15,1100,75,3340,120,3840,10,2680,80,3440,100,3690,14,2920];
 const gunOK=g=>Number.isInteger(g)&&g>=0&&g<36;
 const clean=(v,n)=>String(v||'').replace(/[^a-zA-Z0-9 _-]/g,'').trim().slice(0,n)||'Ranger';
@@ -2575,7 +2649,7 @@ export async function prepareLogin(){
   let db=null;
   try{if(fbCfg.databaseURL)db=rtdb.getDatabase(firebase)}catch{}
   return loaded={firebase,login,auth,rtdb,db};
- }).catch(()=>{identity=null;return null});
+ }).catch(e=>{globalThis.sbReport?.('Firebase',e);identity=null;return null});
  return identity;
 }
 export function isNewer(v){const a=String(v).split('.').map(Number),b=VERSION.split('.').map(Number);for(let i=0;i<3;i++)if(a[i]!==b[i])return a[i]>b[i];return false}
@@ -2608,7 +2682,7 @@ export async function syncUserProfile(callsign,accountType='guest'){
    accountType:accountType==='google'?'google':'guest',
    updated:Date.now()
   });
- }catch{}
+ }catch(e){globalThis.sbReport?.('Profile sync',e)}
 }
 export async function guestLogin(){
  try{
@@ -2621,7 +2695,7 @@ export async function guestLogin(){
    const cred=await mod.login.signInAnonymously(mod.auth);
    return cred.user;
   }
- }catch{}
+ }catch(e){globalThis.sbReport?.('Guest login',e)}
  return {uid:getLocalUid(),isAnonymous:true,localOnly:true};
 }
 export async function googleLogin(){
@@ -2651,7 +2725,8 @@ export async function checkServerVersion(){
   return await res.json();
  }catch{return null}
 }
-export function roomError(e){
+export function roomError(e,report=true){
+ if(report)globalThis.sbReport?.('Room',e);
  const msg=String(e?.message||e||'Connection error');
  if(/permission_denied|permission denied/i.test(msg))return 'Room access denied or outdated database rules. Please sign in and retry.';
  if(/full|10\/10/i.test(msg))return 'Room full or match already started.';
@@ -2837,7 +2912,7 @@ export class RoomClient{
   this.publicUnsub=d.onValue(q,snap=>{
    const rows=Object.entries(snap.val()||{}).filter(([code,v])=>/^[A-Z2-9]{8}$/.test(code)&&this.now()-v.seen<30000).map(([code,v])=>({...v,code,playerCount:v.count,maxPlayers:v.cap}));
    this.hooks.onPublicRooms?.(rows.reverse());
-  },e=>this.hooks.onError?.(roomError(e)));
+  },e=>this.hooks.onError?.(roomError(e,false)));
  }
  async openRoom(code,config){
   if(this.closed||this.code)return;
@@ -2864,7 +2939,7 @@ export class RoomClient{
     this.hooks.onState?.(next,old);
    };
    receive(tx.snapshot.val());
-   if(!this.closed)this.roomUnsub=d.onValue(this.ref,x=>receive(x.val()),e=>this.hooks.onError?.(roomError(e)));
+   if(!this.closed)this.roomUnsub=d.onValue(this.ref,x=>receive(x.val()),e=>this.hooks.onError?.(roomError(e,false)));
   }finally{warm()}
  }
  sendRaw(obj){
@@ -2914,7 +2989,7 @@ export class RoomClient{
     return change(s,this.uid,this.p,op,this.now(),{...x,lockAge:x.lockAge+performance.now()-start});
    },{applyLocally:false});
    if(!tx.committed&&!this.closed)this.hooks.onAck?.({type:'shot:reject',op});
-  }catch(e){if(!this.closed){this.hooks.onAck?.({type:'shot:reject',op});this.hooks.onError?.(roomError(e))}}
+  }catch(e){if(!this.closed){this.hooks.onAck?.({type:'shot:reject',op});this.hooks.onError?.(roomError(e,false))}}
   finally{this.pending--}
  }
  close(){
@@ -3036,7 +3111,7 @@ export class Tracker{
    const model=await detector();
    if(this.closed||this.tag){model.close();return}
    this.model=model;this.status='Select a friend & aim at their shirt';
-  }catch{if(!this.tag)this.status='Body tracking unavailable. Use Color Tag.'}
+  }catch(e){globalThis.sbReport?.('Body tracking',e);if(!this.tag)this.status='Body tracking unavailable. Use Color Tag.'}
  }
  useTag(){this.targets.clear();this.tag=true;this.model?.close();this.model=null;this.clearLock(false);this.status='Aim at a bright color patch on your friend'}
  setTargets(aliveIds){
@@ -3116,7 +3191,7 @@ export class Tracker{
     if(!cbCalled&&ret&&typeof ret==='object'){try{rect=this.handleResult(ret)}finally{ret.close?.()}}
    }
    this.current=rect?sample(ctx,rect):null;
-  }catch{this.current=null;rect=null}
+  }catch(e){globalThis.sbReport?.('Tracking',e);this.current=null;rect=null}
   // Adaptive inference pacing & resolution for low-end/mid-range Android devices.
   const cost=performance.now()-t0;
   if(!this.tag&&cost>0){
@@ -3185,7 +3260,7 @@ export class Tracker{
 </script>
 <script type="text/plain" data-module="duel.js">import {Battle,audio} from './battle.js';
 import {RoomClient,roomError,interval,formatMode,validAim,weapons} from './rooms.js';
-import {GUNS} from './catalog.js';
+import {GUNS,liveCredits} from './catalog.js';
 import {Tracker,autoReady} from './vision.js';
 import {I} from './icons.js';
 import {medicines,medState,pulseHeal} from './meds.js';
@@ -3227,8 +3302,8 @@ export function duelMenu(p,hooks,input=''){
    if(started||closed)return;
    badge.className='live';badge.textContent='● Live camera';
    stream.getVideoTracks()[0].onended=()=>{if(!started&&!closed){badge.disabled=false;badge.className='';badge.textContent='Restart camera'}};
-  }catch{
-   if(!started&&!closed){stopFeed(feed);feed=null;badge.disabled=false;badge.textContent=window.isSecureContext?'Allow camera · Retry':'Camera needs HTTPS'}
+  }catch(e){
+   if(!started&&!closed){window.sbReport('Camera preview',e);stopFeed(feed);feed=null;badge.disabled=false;badge.textContent=window.isSecureContext?'Allow camera · Retry':'Camera needs HTTPS'}
   }finally{opening=false}
  }
  badge.onclick=preview;
@@ -3246,8 +3321,8 @@ export function duelMenu(p,hooks,input=''){
    onPublicRooms:rooms=>{publicRooms=rooms||[];if(!closed&&!client?.state&&!match&&tab==='public')menu()},
    onState:(s,prev)=>{if(!closed)changed(s,prev)},
    onAck:ack=>{if(!closed&&match)match.onAck?.(ack)},
-   onConnection:online=>{if(!closed&&match)match.onConnection?.(online)},
-   onError:msg=>{if(closed)return;if(match)toast(msg);else text('roomMsg',msg)},
+   onConnection:online=>{if(!closed&&match){if(!online)window.sbReport('Live room','Connection interrupted');match.onConnection?.(online)}},
+   onError:msg=>{if(closed)return;window.sbReport('Live room',msg);if(match)toast(msg);else text('roomMsg',msg)},
    onMandatoryUpdate:info=>{cleanup();hooks.onMandatoryUpdate?.(info)}
   });
   return client;
@@ -3409,13 +3484,14 @@ export function duelMenu(p,hooks,input=''){
   const me=s.players?.[myUid]||{hp:0,kills:0};
   const win=s.size?s.winningTeam===me.team:s.winnerUid===myUid,cancel=s.winnerUid==='__closed__';
   const board=Object.values(s.players||{}).sort((a,b)=>(b.uid===s.winnerUid?1:0)-(a.uid===s.winnerUid?1:0)||Number(b.alive)-Number(a.alive)||b.kills-a.kills||b.hp-a.hp);
+  const cr=cancel?0:liveCredits(win,me.kills);
   const winnerName=s.size?'Team '+s.winningTeam:s.players?.[s.winnerUid]?.name||'Winner';
   cleanup();
   if(!cancel){
    p.matches++;p.duelMatches=(p.duelMatches||0)+1;
    p.wins+=win?1:0;p.duelWins=(p.duelWins||0)+(win?1:0);
    p.duelKills=(p.duelKills||0)+(me.kills||0);
-   const xp=(win?180:50)+(me.kills||0)*25,cr=(win?120:30)+(me.kills||0)*15;
+   const xp=(win?180:50)+(me.kills||0)*25;
    p.xp+=xp;p.balance+=cr;p.mastery[p.gun]=(p.mastery[p.gun]||0)+xp;
    hooks.save();
   }
@@ -3424,7 +3500,7 @@ export function duelMenu(p,hooks,input=''){
   popup(cancel?'Room closed':win?'Victory':'Defeat',`<div class="duelIntro">
    <div class="eyebrow">${formatMode(s.size)} · ${cancel?'Canceled':esc(winnerName)+' wins · '+Math.max(0,Math.floor((clientTime-s.start)/1000))+'s'}</div>
    <div class="duelBoard">${rows}</div>
-   ${cancel?'':`<p>+${(win?180:50)+(me.kills||0)*25} XP · +${(win?120:30)+(me.kills||0)*15} credits</p>`}
+   ${cancel?'':`<p>+${(win?180:50)+(me.kills||0)*25} XP · +${cr} credits</p>`}
    <button id="again" class="primary">Play Again</button><button id="duelLobby" class="panel">Lobby</button></div>`,'duelResult');
   $('again').onclick=()=>{exit();hooks.again()};$('duelLobby').onclick=exit;
  }
@@ -3563,10 +3639,11 @@ class DuelBattle extends Battle{
    const vt=stream.getVideoTracks()[0];
    if(vt)this.listen(vt,'ended',()=>{if(!this.dead&&this.stream===stream)this.failed()});
    this.tracker?.close();this.s.live=true;this.tracker=new Tracker(this.camera);if(this.p.options.quality==='Low'){this.tracker.maxDim=336;this.tracker.scanMs=120}this.tracker.start();$('waiting').hidden=true;this.launch();
-  }catch{if(!this.dead)this.failed()}
+  }catch(e){if(!this.dead)this.failed(e)}
  }
  fallback(){this.hooks.exit()}
- failed(){
+ failed(e){
+  window.sbReport('Camera',e?.message?e:'Camera unavailable or stopped');
   this.release();this.locked=false;this.canFire=false;this.tracker?.close();this.tracker=null;this.stopCamera();
   const wait=$('waiting');wait.hidden=false;
   wait.innerHTML='<h3>Camera required</h3><p>Open Strikebeam AR over HTTPS and allow rear camera access.</p><div style="display:flex;gap:10px"><button id="retryCam" class="primary">Retry camera</button><button id="backRoom" class="panel">Leave room</button></div>';
@@ -3778,7 +3855,7 @@ class DuelBattle extends Battle{
 <script type="text/plain" data-module="main.js">import {duelMenu} from './duel.js';
 import {APP_VERSION,checkFirebaseConfigured,checkServerVersion,prepareLogin,guestLogin,googleLogin,logout,watchFirebaseVersion,syncUserProfile} from './rooms.js';
 let duel,playerType='',deferredInstall=null,swReg=null,updateRequired=false;
-import {GUNS,CATEGORIES,FILTERS,SKINS,SLOTS,starter,buildStats,newPlayer,LEVEL,format,MODES,missions,cost} from './catalog.js';
+import {GUNS,CATEGORIES,FILTERS,SKINS,SLOTS,starter,buildStats,newPlayer,LEVEL,format,MODES,missions,cost,trainingCredits} from './catalog.js';
 import {I} from './icons.js';
 import {weapon} from './models.js';
 import {render} from './raster.js';
@@ -3789,7 +3866,7 @@ const P=newPlayer();
 try{const saved=JSON.parse(localStorage.getItem(key)||(key.endsWith('.guest')?localStorage.getItem('strikebeam.profile.1'):null));if(saved)Object.assign(P,saved)}catch{}
 P.mode=0;if(!Array.isArray(P.best))P.best=[0];
 let page='home',selected=P.gun,filter=0,slot=0,dialog='',session,ar=false,preview=null;
-const persist=()=>{try{localStorage.setItem(key,JSON.stringify(P))}catch{toast('Progress is temporary in this browser')}};
+const persist=()=>{try{localStorage.setItem(key,JSON.stringify(P))}catch(e){window.sbReport('Storage',e);toast('Progress is temporary in this browser')}};
 const esc=s=>String(s||'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const G=()=>GUNS[selected],loadout=(g=G())=>P.mods[g.id]||starter(g), equipped=()=>preview||loadout();
 const pad=n=>String(n).padStart(2,'0'),coins=n=>`<span class="coins"><i class="token"></i>${format(n)}</span>`;
@@ -3870,7 +3947,7 @@ if('serviceWorker' in navigator){
     if(nw.state==='installed'&&navigator.serviceWorker.controller)verifyVersion();
    });
   });
- }).catch(()=>{});
+ }).catch(e=>window.sbReport('PWA',e));
 }
 function syncOnline(){$('netBanner').hidden=navigator.onLine}
 window.addEventListener('online',()=>{syncOnline();verifyVersion()});
@@ -3988,7 +4065,7 @@ function rewards(){
 }
 function settings(){
  const o=P.options;
- popup('Settings',`<label class="row">Callsign<input id="callsign" type="text" maxlength="14" value="${esc(P.callsign)}" autocomplete="off"></label>
+ popup('Settings',`<button class="row" data-do="errors">Errors <b>View &amp; copy ›</b></button><label class="row">Callsign<input id="callsign" type="text" maxlength="14" value="${esc(P.callsign)}" autocomplete="off"></label>
  ${[['sound','Sound effects'],['haptics','Vibration'],['gyro','Motion aim in AR'],['assist','Aim assist']].map(([k,n])=>`<button class="row toggle ${o[k]?'on':''}" data-do="option" data-opt="${k}" aria-pressed="${o[k]}">${n}<span class="switch"></span></button>`).join('')}
  <label class="row">Aim speed<input id="sensitivity" type="range" min=".4" max="2" step=".1" value="${o.speed}"></label>
  <button class="row" data-do="quality">Graphics <b>${o.quality}</b></button>
@@ -4009,7 +4086,7 @@ function pause(){
  popup('Paused',`<div class="pauseMenu"><button class="primary" data-do="resume">${I('play')} Resume</button><button class="panel" data-do="hudedit">${I('wrench')} Customize HUD</button><button class="panel" data-do="replay">${I('reload')} Restart Training</button><button class="panel" data-do="leave">${I('home')} Leave Training</button><p>Aim directly at a drone to score hits. Switch weapons with X / 1 / 2, heal with F / G, focus with Shift.</p></div>`,'pause');
 }
 function results(r){
- const gun=P.gun,old=P.best[0]||0,earn=15+r.kills*4+(r.won?65:0),xp=16+r.kills*16+(r.won?100:0);
+ const gun=P.gun,old=P.best[0]||0,earn=trainingCredits(r.won,r.kills),xp=16+r.kills*16+(r.won?100:0);
  P.balance+=earn;P.xp+=xp;P.mastery[gun]=(P.mastery[gun]||0)+xp;
  P.best[0]=Math.max(old,r.score);P.matches++;P.kills+=r.kills;P.crits+=r.crits;P.bestCombo=Math.max(P.bestCombo,r.bestCombo);if(r.won)P.wins++;
  P.records.push({mode:0,gun,score:r.score});P.records.sort((a,b)=>b.score-a.score);P.records.length=Math.min(12,P.records.length);persist();
@@ -4043,6 +4120,7 @@ function activate(a,n,b){
  if(a==='installApp'){triggerInstall();return}
  if(duel){if(a==='close'){if(dialog==='duelExit')close();else duel.exit()}return}
  switch(a){
+ case 'errors':window.sbErrors();break;
  case 'logout':signOut();break;
  case 'linkgoogle':
   googleLogin().then(u=>{close();enter(u);toast('Signed in with Google!')}).catch(e=>toast(e?.message||'Google sign-in canceled'));
@@ -4137,7 +4215,7 @@ $('googleLogin').onclick=async()=>{
  const btn=$('googleLogin'),guest=$('guestLogin');
  btn.disabled=guest.disabled=true;note.textContent='Opening Google sign-in…';
  try{enter(await googleLogin())}
- catch(e){note.textContent=e?.message||'Google sign-in canceled. Tap Play as Guest.'}
+ catch(e){window.sbReport('Login',e);note.textContent=e?.message||'Google sign-in canceled. Tap Play as Guest.'}
  finally{btn.disabled=guest.disabled=false}
 };
 checkFirebaseConfigured().then(ok=>{
@@ -4162,7 +4240,7 @@ function add(name,src){
   if(!urls.has(dep))throw Error('Missing dependency: '+dep);
   return 'from '+JSON.stringify(urls.get(dep));
  });
- urls.set(name,URL.createObjectURL(new Blob([source],{type:"text/javascript"})));
+ urls.set(name,URL.createObjectURL(new Blob([source,'\n//# sourceURL='+name],{type:"text/javascript"})));
 }
 try{
  for(const [name,pack] of Object.entries(libs)){

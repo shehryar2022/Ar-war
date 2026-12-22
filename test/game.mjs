@@ -62,3 +62,12 @@ assert(chest([pose]));assert(!chest([pose,pose]));assert(!chest([]));
 const px=new Float32Array(81).fill(1),mask={width:9,height:9,getAsFloat32Array:()=>px};assert(visibleCenter(mask));px[40]=0;assert(!visibleCenter(mask));
 const t=Object.create(Tracker.prototype),color=[.8,-.4,-.4,.33];t.targets=new Map([['a',{color}],['b',{color}]]);assert(t.findMatch(color,color).ambiguous);
 console.log('PASS',cases,'ordered shooter/target checks, all six formats, 36 guns, locked loadouts, healing, expiry, reload, KO, training isolation, pose and occlusion mask');
+
+const {liveCredits,trainingCredits,missions}=await import(catalog);
+assert.equal(newPlayer().balance,50);
+assert.deepEqual(missions.map(m=>m[4]),[5,10,15,20,25]);
+assert.deepEqual([0,1,4,9].map(n=>liveCredits(true,n)),[15,17,23,23]);
+assert.deepEqual([0,1,4,9].map(n=>liveCredits(false,n)),[3,5,9,9]);
+assert.equal(trainingCredits(false,0),0);
+assert.equal(trainingCredits(true,100),8);
+console.log('PASS capped rewards, missions and new balances');
