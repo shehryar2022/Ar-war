@@ -551,6 +551,31 @@ button:disabled{filter:saturate(.37);opacity:.54;cursor:default;pointer-events:n
  .duelActive #hud #lockLabel{top:60%;max-width:45vw}
  #hud #pairTools button{font-size:15px;padding:7px 11px}
 }
+.localHostEntry{position:absolute;left:0;bottom:calc(100% + 1.6vh);height:37px;padding:0 13px;font-size:16px;letter-spacing:.05em;color:#73ffe0;background:#0a1c2ce6;border:1px solid #4ef0c666;border-radius:4px;gap:.45em;white-space:nowrap}
+.localHostEntry svg{color:#52ffcb;width:17px;height:17px}
+@media(orientation:landscape) and (max-height:600px){.localHostEntry{height:31px;font-size:14px;bottom:calc(100% + 8px);padding:0 10px}}
+@media(orientation:landscape) and (max-width:752px){.localHostEntry{height:29px;font-size:13px;gap:5px;padding:0 8px}.localHostEntry svg{width:15px}}
+@media(orientation:portrait){.localHostEntry{height:calc(var(--foot)*.78);bottom:calc(var(--foot)*1.78 + 3.4vh);width:100%}}
+@media(orientation:portrait) and (max-height:720px){.localHostEntry{height:36px}}
+@media(orientation:portrait) and (max-height:625px){.localHostEntry{height:35px;bottom:calc(var(--foot) + 35px + 3.4vh)}}
+.localHostUi{display:grid;gap:12px;text-align:left}
+.localHostUi .lhStats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.localHostUi .lhStat{background:#061625;border:1px solid #7eaad033;border-radius:4px;padding:8px 10px}
+.localHostUi .lhStat small{display:block;font:12px Inter;color:#9fc0da;text-transform:none}
+.localHostUi .lhStat strong{display:block;font:17px Head;color:#fff;margin-top:2px;letter-spacing:.04em}
+.localHostUi .lhActions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.localHostUi .lhActions button{font-size:17px;min-height:42px;padding:8px 10px}
+.localHostUi .lhSection{display:grid;gap:6px}
+.localHostUi .lhHead{display:flex;align-items:center;justify-content:space-between;font:14px Head;color:var(--gold);letter-spacing:.05em}
+.localHostUi .lhList{display:grid;gap:6px;max-height:22dvh;overflow-y:auto;padding-right:2px}
+.localHostUi .lhBtnRow{display:flex;gap:6px;flex-shrink:0}
+.localHostUi .lhBtnRow button{min-height:34px;padding:5px 10px;font-size:14px}
+.localHostUi .diagBox{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;background:#04111e;border:1px solid #7eaad02e;border-radius:5px;padding:9px}
+.localHostUi .diagRow{font:12px/1.35 Inter;color:#b8d0e4;text-transform:none}
+.localHostUi .diagRow b{display:block;font:13px Head;color:#e8f5ff;letter-spacing:.03em;overflow-wrap:anywhere}
+.localHostUi .lhErr{background:#341519;border:1px solid #ff7d6b77;color:#ffd8d2;border-radius:4px;padding:8px 10px;font:13px/1.4 Inter;text-transform:none}
+.localHostUi .lhWarn{background:#0b2333;border:1px solid #63d8ff55;color:#cdeaff;border-radius:4px;padding:8px 10px;font:13px/1.4 Inter;text-transform:none}
+@media(max-width:520px){.localHostUi .lhActions,.localHostUi .diagBox{grid-template-columns:1fr}}
 </style>
 </head><body>
 <style>
@@ -3852,9 +3877,295 @@ class DuelBattle extends Battle{
 }
 
 </script>
+<script type="text/plain" data-module="localHost.js">import {I} from './icons.js';
+
+const LOCAL_HOST_DEFAULTS={
+ bridgeAvailable:false,
+ sdkStatus:'Unavailable in browser (Android native bridge required)',
+ permissionStatus:'Unavailable in browser',
+ missingPermissions:[],
+ bluetoothEnabled:null,
+ wifiEnabled:null,
+ advertisingStatus:'idle',
+ discoveryStatus:'idle',
+ connectionStatus:'disconnected',
+ connectedDeviceCount:0,
+ connectedPlayersCount:0,
+ maxTotalDevices:10,
+ strategy:'P2P_STAR',
+ serviceId:'com.strikebeam.ar.local_host.v1',
+ role:'none',
+ sessionId:'',
+ callsign:'Ranger',
+ rttStatus:'Not measured',
+ lastError:'',
+ nearbyDevices:[],
+ pendingRequests:[],
+ connectedPeers:[]
+};
+
+const escHtml=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+
+export function normalizeSnapshot(raw,fallbackCallsign='Ranger'){
+ if(!raw||typeof raw!=='object'){
+  return {...LOCAL_HOST_DEFAULTS,callsign:fallbackCallsign||'Ranger'};
+ }
+ return {
+  ...LOCAL_HOST_DEFAULTS,
+  ...raw,
+  bridgeAvailable:Boolean(raw.bridgeAvailable),
+  missingPermissions:Array.isArray(raw.missingPermissions)?raw.missingPermissions:[],
+  nearbyDevices:Array.isArray(raw.nearbyDevices)?raw.nearbyDevices:[],
+  pendingRequests:Array.isArray(raw.pendingRequests)?raw.pendingRequests:[],
+  connectedPeers:Array.isArray(raw.connectedPeers)?raw.connectedPeers:[],
+  connectedDeviceCount:Number(raw.connectedDeviceCount)||0,
+  connectedPlayersCount:Number(raw.connectedPlayersCount)||0,
+  maxTotalDevices:Number(raw.maxTotalDevices)||10,
+  rttStatus:raw.rttStatus||'Not measured',
+  callsign:raw.callsign||fallbackCallsign||'Ranger'
+ };
+}
+
+export function createLocalHostController(env={}){
+ const getBridge=env.getBridge||(()=>globalThis.StrikebeamNearbyBridge||null);
+ const getCallsign=env.getCallsign||(()=>'Ranger');
+ let state=normalizeSnapshot(null,getCallsign());
+ let listener=null;
+
+ function syncFromBridge(){
+  const bridge=getBridge();
+  if(!bridge){
+   state=normalizeSnapshot(null,getCallsign());
+   return state;
+  }
+  try{
+   const parsed=typeof bridge.getState==='function'?JSON.parse(bridge.getState()):null;
+   state=normalizeSnapshot(parsed,getCallsign());
+  }catch(e){
+   state={...normalizeSnapshot(state,getCallsign()),bridgeAvailable:true,lastError:e?.message||'Failed to read native Nearby state'};
+  }
+  return state;
+ }
+
+ const prevHandler=globalThis.__sbLocalHostEvent;
+ const onNativeEvent=payload=>{
+  try{
+   const raw=typeof payload==='string'?JSON.parse(payload):payload;
+   state=normalizeSnapshot(raw,getCallsign());
+   listener?.(state);
+  }catch(e){
+   state={...state,lastError:e?.message||'Malformed Nearby bridge event'};
+   listener?.(state);
+  }
+ };
+ globalThis.__sbLocalHostEvent=onNativeEvent;
+
+ function invoke(fnName,...args){
+  const bridge=getBridge();
+  if(!bridge||typeof bridge[fnName]!=='function'){
+   state=normalizeSnapshot(null,getCallsign());
+   listener?.(state);
+   return false;
+  }
+  try{
+   bridge[fnName](...args);
+   syncFromBridge();
+   listener?.(state);
+   return true;
+  }catch(e){
+   state={...state,lastError:e?.message||`Nearby action ${fnName} failed`};
+   listener?.(state);
+   return false;
+  }
+ }
+
+ return {
+  getState:()=>state,
+  subscribe(fn){listener=fn},
+  initialize(){
+   const bridge=getBridge();
+   if(!bridge){syncFromBridge();listener?.(state);return state}
+   if(typeof bridge.initialize==='function')bridge.initialize();
+   syncFromBridge();
+   listener?.(state);
+   return state;
+  },
+  requestPermissions:()=>invoke('requestPermissions'),
+  hostGame:()=>invoke('startHost',getCallsign()),
+  stopHost:()=>invoke('stopHost'),
+  discoverHosts:()=>invoke('startDiscovery',getCallsign()),
+  stopDiscovery:()=>invoke('stopDiscovery'),
+  requestConnection:endpointId=>invoke('requestConnection',endpointId,getCallsign()),
+  acceptConnection:endpointId=>invoke('acceptConnection',endpointId),
+  rejectConnection:endpointId=>invoke('rejectConnection',endpointId),
+  disconnectEndpoint:endpointId=>invoke('disconnectEndpoint',endpointId),
+  closeSession:()=>invoke('closeSession'),
+  destroy(){
+   if(globalThis.__sbLocalHostEvent===onNativeEvent){
+    if(prevHandler)globalThis.__sbLocalHostEvent=prevHandler;
+    else delete globalThis.__sbLocalHostEvent;
+   }
+   listener=null;
+  }
+ };
+}
+
+function statusLabel(s){
+ switch(s){
+ case 'hosting':return 'Hosting Session';
+ case 'discovering':return 'Scanning Nearby';
+ case 'connecting':return 'Requesting Connection';
+ case 'awaiting_approval':return 'Approval Pending';
+ case 'connected':return 'Connected';
+ case 'error':return 'Error';
+ default:return 'Disconnected';
+ }
+}
+
+export function localHostMenu(player,hooks){
+ const controller=createLocalHostController({
+  getCallsign:()=>player?.callsign||'Ranger'
+ });
+ let closed=false;
+
+ function render(s){
+  if(closed)return;
+  const nativeReady=s.bridgeAvailable;
+  const sdkOk=nativeReady&&s.sdkStatus==='ready';
+  const isHosting=s.role==='host'&&(s.advertisingStatus==='advertising'||s.advertisingStatus==='starting');
+  const isDiscovering=s.discoveryStatus==='discovering'||s.discoveryStatus==='starting';
+  const hasSession=s.role!=='none'||isHosting||isDiscovering||s.connectedDeviceCount>0||s.pendingRequests.length>0;
+
+  const radioSummary=[
+   s.bluetoothEnabled===true?'BT On':s.bluetoothEnabled===false?'BT Off':'BT ?',
+   s.wifiEnabled===true?'Wi-Fi On':s.wifiEnabled===false?'Wi-Fi Off':'Wi-Fi ?'
+  ].join(' · ');
+
+  const nearbyHtml=s.nearbyDevices.length
+   ?s.nearbyDevices.map(dev=>{
+     const busy=dev.state==='connecting'||dev.state==='awaiting_approval'||dev.state==='connected';
+     const btnLabel=dev.state==='connected'?'Connected':dev.state==='awaiting_approval'?'Awaiting Approval':dev.state==='connecting'?'Connecting…':'Request';
+     return `<div class="rosterItem">
+      <div class="rLeft">
+       <span class="rSeat">${escHtml(dev.sessionId||'HOST')}</span>
+       <div><div class="rName">${escHtml(dev.displayName)}</div><div class="rGun">${escHtml(dev.state)}</div></div>
+      </div>
+      <div class="lhBtnRow">
+       <button type="button" class="primary" data-lh-req="${escHtml(dev.endpointId)}" ${!sdkOk||busy?'disabled':''}>${btnLabel}</button>
+      </div>
+     </div>`;
+    }).join('')
+   :`<p class="note">${nativeReady?(isDiscovering?'Scanning for nearby Strikebeam Hosts…':'Tap Discover Nearby Hosts to scan for nearby Android hosts.'):'Nearby device discovery runs only inside the Android native wrapper.'}</p>`;
+
+  const pendingHtml=s.pendingRequests.length
+   ?`<div class="lhSection">
+     <div class="lhHead"><span>Connection Requests (${s.pendingRequests.length})</span></div>
+     <div class="lhList">${s.pendingRequests.map(req=>`<div class="rosterItem">
+      <div class="rLeft">
+       <span class="rSeat">${escHtml(req.authenticationDigits||'----')}</span>
+       <div>
+        <div class="rName">${escHtml(req.displayName)}</div>
+        <div class="rGun">${req.acceptedLocally?'Accepted locally · waiting for peer…':req.incoming?'Incoming request':'Verify code & accept'}</div>
+       </div>
+      </div>
+      <div class="lhBtnRow">
+       <button type="button" class="primary" data-lh-accept="${escHtml(req.endpointId)}" ${req.acceptedLocally?'disabled':''}>${req.acceptedLocally?'Waiting':'Accept'}</button>
+       <button type="button" class="panel" data-lh-reject="${escHtml(req.endpointId)}">Reject</button>
+      </div>
+     </div>`).join('')}</div>
+    </div>`
+   :'';
+
+  const peersHtml=s.connectedPeers.length
+   ?`<div class="lhSection">
+     <div class="lhHead"><span>Connected Peers (${s.connectedDeviceCount})</span></div>
+     <div class="lhList">${s.connectedPeers.map((peer,idx)=>`<div class="rosterItem">
+      <div class="rLeft">
+       <span class="rSeat">#${idx+1}</span>
+       <div><div class="rName">${escHtml(peer.displayName)}</div><div class="rGun">${escHtml(peer.peerToken||'Peer')}</div></div>
+      </div>
+      <div class="lhBtnRow">
+       <button type="button" class="panel" data-lh-drop="${escHtml(peer.endpointId)}">Disconnect</button>
+      </div>
+     </div>`).join('')}</div>
+    </div>`
+   :'';
+
+  const permBtn=nativeReady&&s.permissionStatus!=='granted'
+   ?`<button type="button" class="panel" id="lhPerms">${I('shield',18)} Grant Nearby Permissions</button>`
+   :'';
+
+  const notice=!nativeReady
+   ?`<div class="lhWarn">Browser-only session detected. Google Nearby Connections (<code>P2P_STAR</code>) does not run in normal browser JavaScript; open Strikebeam AR inside the Android native wrapper to host or discover nearby devices.</div>`
+   :'';
+
+  const errHtml=s.lastError?`<div class="lhErr">${escHtml(s.lastError)}</div>`:'';
+
+  hooks.popup('Local Host Mode',`<div class="localHostUi">
+   <div class="netBadge">${I('wifi',16)} Nearby Connections · ${escHtml(s.strategy)} · Up to ${s.maxTotalDevices} Devices</div>
+   ${notice}
+   <div class="lhStats">
+    <div class="lhStat"><small>Connection Status</small><strong>${escHtml(statusLabel(s.connectionStatus))}</strong></div>
+    <div class="lhStat"><small>Connected Players Count</small><strong>${s.connectedPlayersCount} / ${s.maxTotalDevices}</strong></div>
+   </div>
+   <div class="lhActions">
+    <button type="button" class="primary" id="lhHostBtn" ${!sdkOk?'disabled':''}>${I('team',19)} ${isHosting?'Restart Host':'Host Local Game'}</button>
+    <button type="button" class="panel" id="lhDiscoverBtn" ${!sdkOk?'disabled':''}>${I('refresh',18)} ${isDiscovering?'Stop Discovery':'Discover Nearby Hosts'}</button>
+   </div>
+   ${permBtn}
+   ${pendingHtml}
+   <div class="lhSection">
+    <div class="lhHead"><span>Nearby Devices</span><small>${escHtml(s.sessionId?'Session '+s.sessionId:'No active session')}</small></div>
+    <div class="lhList">${nearbyHtml}</div>
+   </div>
+   ${peersHtml}
+   <button type="button" class="panel" id="lhCloseSessionBtn" ${!nativeReady||!hasSession?'disabled':''}>${I('close',18)} Disconnect / Close Local Session</button>
+   ${errHtml}
+   <div class="lhSection">
+    <div class="lhHead"><span>Local Host Diagnostics</span><small>${escHtml(radioSummary)}</small></div>
+    <div class="diagBox">
+     <div class="diagRow">Nearby SDK Initialization<b>${escHtml(s.sdkStatus)}</b></div>
+     <div class="diagRow">Permission Status<b>${escHtml(s.permissionStatus)}${s.missingPermissions.length?' ('+escHtml(s.missingPermissions.join(', '))+')':''}</b></div>
+     <div class="diagRow">Advertising Status<b>${escHtml(s.advertisingStatus)}</b></div>
+     <div class="diagRow">Discovery Status<b>${escHtml(s.discoveryStatus)}</b></div>
+     <div class="diagRow">Connection Status<b>${escHtml(s.connectionStatus)}</b></div>
+     <div class="diagRow">Connected Device Count<b>${s.connectedDeviceCount}</b></div>
+     <div class="diagRow">RTT<b>${escHtml(s.rttStatus||'Not measured')}</b></div>
+     <div class="diagRow">Connection Errors<b>${escHtml(s.lastError||'None')}</b></div>
+    </div>
+   </div>
+   <p class="note">Foundation only: Nearby Connections session lifecycle does not transmit gameplay state, Firebase data, or camera video.</p>
+  </div>`,'localHost',true);
+
+  const byId=id=>document.getElementById(id);
+  byId('lhHostBtn').onclick=()=>controller.hostGame();
+  byId('lhDiscoverBtn').onclick=()=>isDiscovering?controller.stopDiscovery():controller.discoverHosts();
+  if(byId('lhPerms'))byId('lhPerms').onclick=()=>controller.requestPermissions();
+  byId('lhCloseSessionBtn').onclick=()=>controller.closeSession();
+  document.querySelectorAll('[data-lh-req]').forEach(b=>b.onclick=()=>controller.requestConnection(b.dataset.lhReq));
+  document.querySelectorAll('[data-lh-accept]').forEach(b=>b.onclick=()=>controller.acceptConnection(b.dataset.lhAccept));
+  document.querySelectorAll('[data-lh-reject]').forEach(b=>b.onclick=()=>controller.rejectConnection(b.dataset.lhReject));
+  document.querySelectorAll('[data-lh-drop]').forEach(b=>b.onclick=()=>controller.disconnectEndpoint(b.dataset.lhDrop));
+ }
+
+ controller.subscribe(render);
+ controller.initialize();
+
+ return {
+  exit(){
+   if(closed)return;
+   closed=true;
+   controller.closeSession();
+   controller.destroy();
+   hooks.close();
+  }
+ };
+}
+</script>
 <script type="text/plain" data-module="main.js">import {duelMenu} from './duel.js';
+import {localHostMenu} from './localHost.js';
 import {APP_VERSION,checkFirebaseConfigured,checkServerVersion,prepareLogin,guestLogin,googleLogin,logout,watchFirebaseVersion,syncUserProfile} from './rooms.js';
-let duel,playerType='',deferredInstall=null,swReg=null,updateRequired=false;
+let duel,localHost,playerType='',deferredInstall=null,swReg=null,updateRequired=false;
 import {GUNS,CATEGORIES,FILTERS,SKINS,SLOTS,starter,buildStats,newPlayer,LEVEL,format,MODES,missions,cost,trainingCredits} from './catalog.js';
 import {I} from './icons.js';
 import {weapon} from './models.js';
@@ -3982,6 +4293,7 @@ function home(){
  <div class="dragHint">${I('rotate',19)} Drag to rotate</div>`;
  $('menu').innerHTML=`<div class="dock">
  <div class="custom">
+ <button data-do="localHost" class="localHostEntry">${I('wifi',18)}Local Host Mode</button>
  <button data-do="smith" class="panel tune">${I('wrench',28)}Gunsmith</button>
  <button data-do="skin" class="panel skins" aria-label="Finishes">${I('paint',27)}<span>Finishes</span></button>
  </div>
@@ -4101,6 +4413,10 @@ function friends(code=''){
  close();
  duel=duelMenu(P,{popup,toast,close,quit:()=>{duel=null;quit()},save:persist,again:()=>friends(),onMandatoryUpdate:showMandatoryUpdate},code);
 }
+function openLocalHost(){
+ close();
+ localHost=localHostMenu(P,{popup,toast,close:()=>{localHost=null;close()}});
+}
 function start(){
  close();session?.destroy();selected=P.gun;
  $('lobby').hidden=true;$('match').hidden=false;
@@ -4119,6 +4435,7 @@ async function fullscreen(){
 function activate(a,n,b){
  if(a==='installApp'){triggerInstall();return}
  if(duel){if(a==='close'){if(dialog==='duelExit')close();else duel.exit()}return}
+ if(localHost){if(a==='close'){localHost.exit();localHost=null}return}
  switch(a){
  case 'errors':window.sbErrors();break;
  case 'logout':signOut();break;
@@ -4126,6 +4443,7 @@ function activate(a,n,b){
   googleLogin().then(u=>{close();enter(u);toast('Signed in with Google!')}).catch(e=>toast(e?.message||'Google sign-in canceled'));
   break;
  case 'duel':friends();break;
+ case 'localHost':openLocalHost();break;
  case 'home':case 'armory':case 'career':go(a);break;
  case 'next':case 'prev':P.gun=(P.gun+(a==='next'?1:35))%36;persist();go('home');break;
  case 'filter':filter=n;armory();break;
@@ -4163,13 +4481,14 @@ function activate(a,n,b){
  }
 }
 document.addEventListener('click',e=>{
- const b=e.target.closest('[data-do]');if(!b){if(e.target===$('overlay')&&!session&&!duel)close();return}
+ const b=e.target.closest('[data-do]');if(!b){if(e.target===$('overlay')&&!session&&!duel){if(localHost){localHost.exit();localHost=null}else close()}return}
  if(P.options.sound)audio.ui();
  activate(b.dataset.do,+b.dataset.n,b);
 });
 document.addEventListener('keydown',e=>{
  if(updateRequired||!playerType||e.target.matches('input,select')||e.repeat)return;
  if(duel){if(e.key==='Escape'){if(dialog==='duelExit')close();else duel.escape()}return}
+ if(localHost){if(e.key==='Escape'){localHost.exit();localHost=null}return}
  if(e.key==='Escape'){
   if(dialog==='pause')activate('resume');else if(dialog==='result')quit();else if(dialog)close();else if(session)session.pause();else if(page==='smith')activate('back');else go('home');
  }else if(!dialog&&!session&&page==='home'){

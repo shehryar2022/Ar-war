@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Strikebeam AR</string>
+    <!-- Default targets localhost over adb reverse tcp:3000 tcp:3000; replace with deployed HTTPS origin for release -->
+    <string name="strikebeam_web_url">http://localhost:3000</string>
+</resources>

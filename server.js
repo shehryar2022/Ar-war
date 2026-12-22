@@ -12,6 +12,7 @@ const HOST = '0.0.0.0';
 
 import {VERSION as APP_VERSION,change,view,summary,makeCode,people,alive,seat,result} from './game.js';
 app.disable('x-powered-by');
+app.set('trust proxy', 1);
 // Serve static PWA files cleanly
 const publicDir = path.join(__dirname, 'public');
 
@@ -125,7 +126,8 @@ function apply(code,s,joiner){
  }
 }
 wss.on('connection',(ws,req)=>{
- if(req.headers.origin&&!['http://'+req.headers.host,'https://'+req.headers.host].includes(req.headers.origin)){ws.close(4000);return}
+ const hosts=[req.headers.host,...String(req.headers['x-forwarded-host']||'').split(',').map(s=>s.trim())].filter(Boolean);
+ if(req.headers.origin&&!hosts.some(h=>req.headers.origin==='http://'+h||req.headers.origin==='https://'+h)){ws.close(4000);return}
  let since=Date.now(),count=0;
  const fail=message=>send(ws,'room:error',{message});
  ws.on('message',raw=>{
