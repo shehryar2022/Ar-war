@@ -1,0 +1,5 @@
+{
+  "name": "Strikebeam AR",
+  "description": "Mobile augmented-reality shooter with 36 customizable weapons, solo drone battles, and two-player live camera duels.",
+  "requestFramePermissions": ["camera"]
+}

@@ -1,0 +1,33 @@
+{
+  "id": "/",
+  "name": "Strikebeam AR",
+  "short_name": "Strikebeam",
+  "description": "Live AR camera shooter with friends on the same network, 10-player public & private rooms, solo drone training, and customizable weapons.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#06121e",
+  "theme_color": "#06121e",
+  "categories": ["games", "entertainment"],
+  "icons": [
+    {
+      "src": "/pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
