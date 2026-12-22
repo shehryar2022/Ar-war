@@ -1,1 +1,26 @@
 # Ar-war
+
+Strikebeam AR is a mobile camera game with 36 weapons, a gunsmith, solo drone battles and two-player Friend Duel.
+
+## Host the game
+
+Import this repository into Vercel as a static project (Other). Use the repository root and no build command. The entire game is in [index.html](index.html). Open the deployed HTTPS URL in a current mobile browser. Opening the file from a phone’s downloads folder may prevent camera access.
+
+## Firebase setup
+
+1. Open the [caller-bf493 project](https://console.firebase.google.com/project/caller-bf493/overview). In Authentication, enable Anonymous sign-in.
+2. Back up existing Realtime Database rules. Merge only the `strikebeamV1` entry under `rules` from [database.rules.json](firebase/database.rules.json) into the existing `rules` object. Keep all unrelated entries. Review any broader parent grants, which can override this branch’s restrictions. Test in the simulator before publishing. Do not set public read or write access.
+3. Use two separate phones with internet access. If API key restrictions are enabled, check that the deployed origin is permitted. Firebase web settings are embedded in the HTML. Keep service account credentials out of this repo.
+
+## Play a friend
+
+1. Choose a weapon, then select **Friend Duel → Create room**. Share the invite or eight-character code privately. On the other phone use **Friend Duel → Join**.
+2. On both phones tap **Open camera** and grant camera access. Play in a clear space with one consenting friend and no bystanders. Wear different, solid-color tops. Center the reticle on the other shirt with shoulders and waist visible. Each player taps **Pair shirt**. Hold still for the countdown.
+3. Fire when the reticle locks. The pill restores up to 25 HP and the injector up to 40 HP. Each is single-use with a shared six-second cooldown. At zero HP the other player wins. Leaving during play forfeits the match. A lost connection can cause a forfeit after about 25 seconds.
+
+## Limits and privacy
+
+- Friends mode loads Firebase and MediaPipe online. Camera processing stays on the device. The normal detector checks one pose and shirt color. **Use color tag** is an optional color-only fallback for a distinctive bright patch. Similar colors, occlusion or changes in lighting can cause false or missed hits. Neither method verifies identity.
+- Firebase stores room codes, anonymous IDs, player aliases, weapon IDs, timestamps and match state under `strikebeamV1/rooms`. Rooms stop accepting gameplay after 30 minutes. Records remain until the project owner removes them. Schedule cleanup of expired records before large-scale use.
+- Designed for trusted friends. The client reports visibility. Database rules constrain game actions but cannot prove a real camera hit. Duel damage and hit intervals are balanced by weapon class.
+- Smoke-test on two phones after configuring Firebase. Check that an empty frame causes no damage, healing synchronizes, and both screens agree on the winner.
