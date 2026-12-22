@@ -1970,12 +1970,16 @@ export class Battle{
   });
   this.listen($('hud'),'pointermove',e=>{
    if(!this.dragHud||e.pointerId!==this.dragHud.pid)return;
-   const d=this.dragHud,dx=clamp(d.dx0+e.clientX-d.x0,-240,240),dy=clamp(d.dy0+e.clientY-d.y0,-240,240);
+   e.stopPropagation();
+   const maxX=Math.max(80,Math.round($('hud').clientWidth*.42));
+   const maxY=Math.max(80,Math.round($('hud').clientHeight*.42));
+   const d=this.dragHud,dx=clamp(d.dx0+e.clientX-d.x0,-maxX,maxX),dy=clamp(d.dy0+e.clientY-d.y0,-maxY,maxY);
    this.hudCfg.pos[d.k]={dx,dy};d.el.style.transform=`translate3d(${dx}px,${dy}px,0)`;
   });
   for(const t of ['pointerup','pointercancel','lostpointercapture']){
-   this.listen($('hud'),t,e=>{if(this.dragHud&&e.pointerId===this.dragHud.pid){saveHud(this.hudCfg);this.dragHud=null}});
+   this.listen($('hud'),t,e=>{if(this.dragHud&&e.pointerId===this.dragHud.pid){e.stopPropagation();saveHud(this.hudCfg);this.dragHud=null}});
   }
+  this.listen(window,'blur',()=>{if(this.dragHud){saveHud(this.hudCfg);this.dragHud=null}});
  }
  launch(){
   if(this.dead||this.ready)return;
@@ -2110,16 +2114,7 @@ export class Battle{
    if(e.code==='ShiftLeft'||e.code==='ShiftRight')s.setFocus(false);
   });
   this.listen($('hud'),'pointerdown',e=>{
-   if(this.editingHud){
-    const drag=e.target.closest('[data-hud-drag]');
-    if(drag&&!e.target.closest('#hudEditor')){
-     e.preventDefault();$('hud').setPointerCapture(e.pointerId);
-     const k=drag.dataset.hudDrag,cur=this.hudCfg.pos[k]||{dx:0,dy:0};
-     this.dragHud={pid:e.pointerId,el:drag,k,x0:e.clientX,y0:e.clientY,dx0:cur.dx||0,dy0:cur.dy||0};
-    }
-    return;
-   }
-   if(this.paused||!this.ready||s.end)return;
+   if(this.editingHud||this.paused||!this.ready||s.end)return;
    if(e.target.closest('#hudEditor')||e.target.closest('#camRecover'))return;
    const joyEl=e.target.closest('#joy');
    if(joyEl){
@@ -2158,11 +2153,7 @@ export class Battle{
    }
   });
   this.listen($('hud'),'pointermove',e=>{
-   if(this.dragHud&&e.pointerId===this.dragHud.pid){
-    const d=this.dragHud,dx=clamp(d.dx0+e.clientX-d.x0,-240,240),dy=clamp(d.dy0+e.clientY-d.y0,-240,240);
-    this.hudCfg.pos[d.k]={dx,dy};d.el.style.transform=`translate3d(${dx}px,${dy}px,0)`;
-    return;
-   }
+   if(this.editingHud)return;
    if(this.joy.active&&e.pointerId===this.joy.pid){
     this.updateJoy(e.clientX,e.clientY);return;
    }
@@ -2175,9 +2166,6 @@ export class Battle{
    s.move(-dx*factor,dy*factor);s.locate();
   });
   const up=e=>{
-   if(this.dragHud&&e.pointerId===this.dragHud.pid){
-    saveHud(this.hudCfg);this.dragHud=null;return;
-   }
    if(this.joy.active&&e.pointerId===this.joy.pid){
     this.joy.active=false;this.joy.pid=null;this.joy.vx=this.joy.vy=0;
     const th=$('joyThumb');if(th)th.style.transform='translate(0,0)';return;
@@ -2706,8 +2694,8 @@ export class RoomClient{
   this.pingTimer=setInterval(()=>{
    if(this.closed||this.mode!=='rtdb'||!this.code||!this.state||this.state.winnerUid)return;
    const me=this.state.players?.[this.uid];
-   if(me&&this.now()-(me.seen||0)>=15000)this.sendActionRtdb('ping');
-  },15000);
+   if(me&&this.now()-(me.seen||0)>=28000)this.sendActionRtdb('ping');
+  },30000);
  }
  watchPublicRoomsRtdb(){
   const mod=this.fb;
@@ -2758,15 +2746,18 @@ export class RoomClient{
     if(val.visibility==='public')mod.rtdb.remove(pubRef).catch(()=>{});
    }else if(val.hostUid===this.uid){
     const count=Object.keys(val.players||{}).length;
-    if(count<=1&&!val.start){
+    const soloWaiting=count<=1&&!val.start;
+    if(soloWaiting){
      if(!this.roomOnDisconnect){
       try{this.roomOnDisconnect=mod.rtdb.onDisconnect(roomRef);this.roomOnDisconnect.remove().catch(()=>{})}catch{this.roomOnDisconnect=null}
      }
-    }else if(this.roomOnDisconnect){
-     this.roomOnDisconnect.cancel().catch(()=>{});this.roomOnDisconnect=null;
-    }
-    if(val.visibility==='public'&&!this.hostOnDisconnect){
-     try{this.hostOnDisconnect=mod.rtdb.onDisconnect(pubRef);this.hostOnDisconnect.remove().catch(()=>{})}catch{this.hostOnDisconnect=null}
+     if(val.visibility==='public'&&!this.hostOnDisconnect){
+      try{this.hostOnDisconnect=mod.rtdb.onDisconnect(pubRef);this.hostOnDisconnect.remove().catch(()=>{})}catch{this.hostOnDisconnect=null}
+     }
+    }else{
+     // Do not delete active multi-player room or public listing if the host briefly drops.
+     if(this.roomOnDisconnect){this.roomOnDisconnect.cancel().catch(()=>{});this.roomOnDisconnect=null}
+     if(this.hostOnDisconnect){this.hostOnDisconnect.cancel().catch(()=>{});this.hostOnDisconnect=null}
     }
     if(prev&&prev.hostUid!==this.uid&&val.visibility==='public'){
      this.syncPublicSummary(val).catch(()=>{});
@@ -2789,6 +2780,7 @@ export class RoomClient{
    await mod.rtdb.remove(pubRef).catch(()=>{});
    return;
   }
+  if(room.hostUid!==this.uid&&room.players?.[room.hostUid])return;
   await mod.rtdb.set(pubRef,{
    code:room.code,
    title:room.title||cleanTitle('',room.players?.[room.hostUid]?.name||'Host'),
@@ -2919,7 +2911,6 @@ export class RoomClient{
     const players=cur.players?{...cur.players}:{};
     if(players[this.uid]){
      const me={...players[this.uid],name,seen:mod.rtdb.serverTimestamp()};
-     if(!cur.start)me.gun=gun;
      players[this.uid]=me;
      return {...cur,players,rev:(cur.rev||1)+1,updated:mod.rtdb.serverTimestamp(),actor:this.uid,target:this.uid,action:'ping'};
     }
@@ -2956,17 +2947,17 @@ export class RoomClient{
    const prev=this.state;
    this.state=room;this.code=code;
    this.watchRoomRtdb(code);
-   preUnsub?.();preUnsub=null;
    await this.syncPublicSummary(room);
    this.hooks.onState?.(room,prev);
    return room;
   }catch(e){
-   preUnsub?.();preUnsub=null;
    const msg=String(e?.message||e||'');
    if(/permission_denied|permission denied/i.test(msg)){
     throw Error('Room access denied or Firebase rules need updating.');
    }
    throw e;
+  }finally{
+   preUnsub?.();preUnsub=null;
   }
  }
  sendAction(op,extra={}){
@@ -3032,8 +3023,10 @@ export class RoomClient{
     if(keys.length<=1)return null;
     me.alive=false;me.hp=0;me.seen=mod.rtdb.serverTimestamp();
     const alive=Object.values(players).filter(p=>p.alive);
+    const nextHost=cur.hostUid===uid?(alive[0]?.uid||keys.find(k=>k!==uid)||cur.hostUid):cur.hostUid;
     return {
      ...cur,
+     hostUid:nextHost,
      players,
      aliveCount:alive.length,
      winnerUid:alive.length<=1?(alive[0]?.uid||'__closed__'):'',
@@ -3220,10 +3213,21 @@ function sample(ctx,r){
  const sx=Math.max(0,Math.min(w-W,Math.floor(r.x*w-W/2)));
  const sy=Math.max(0,Math.min(h-H,Math.floor(r.y*h-H/2)));
  const px=ctx.getImageData(sx,sy,W,H).data;
- const mean=[0,0,0];let n=0;
- for(let i=0;i<px.length;i+=4){if(!px[i+3])continue;for(let j=0;j<3;j++)mean[j]+=px[i+j];n++}
- if(n<6)return null;
- const rgb=mean.map(v=>v/n),lum=rgb.reduce((a,b)=>a+b)/3;
+ const samples=[];
+ for(let i=0;i<px.length;i+=4){
+  if(!px[i+3])continue;
+  const r0=px[i],g0=px[i+1],b0=px[i+2],l=(r0+g0+b0)/3;
+  // Exclude crushed shadows and blown highlights for lighting stability.
+  if(l<16||l>244)continue;
+  samples.push([r0,g0,b0,l]);
+ }
+ if(samples.length<8)return null;
+ // Outlier-trimmed mean reduces specular glare, straps, and edge bleed.
+ samples.sort((a,b)=>a[3]-b[3]);
+ const lo=Math.floor(samples.length*.15),hi=Math.max(lo+1,Math.ceil(samples.length*.85));
+ let sr=0,sg=0,sb=0,n=0;
+ for(let i=lo;i<hi;i++){sr+=samples[i][0];sg+=samples[i][1];sb+=samples[i][2];n++}
+ const rgb=[sr/n,sg/n,sb/n],lum=(rgb[0]+rgb[1]+rgb[2])/3;
  if(lum<13||lum>247)return null;
  return [...rgb.map(c=>(c-lum)/(lum+28)),lum/255];
 }
@@ -3234,7 +3238,7 @@ export function colorDist(a,b){
 }
 export function matches(a,b,tag){
  if(!a||!b||tag&&(!vivid(a)||!vivid(b)))return false;
- return colorDist(a,b)<(tag?.195:.26);
+ return colorDist(a,b)<(tag?.195:.24);
 }
 export function visibleCenter(mask){
  if(!mask)return false;
@@ -3251,12 +3255,13 @@ export function visibleCenter(mask){
  return n>=6;
 }
 export function autoReady(tracker,now){
- return !!(tracker?.matchedUid&&!tracker.tag&&tracker.valid(now)&&tracker.count>=3);
+ return !!(tracker?.matchedUid&&!tracker.ambiguous&&!tracker.tag&&tracker.valid(now)&&tracker.count>=3);
 }
 export class Tracker{
  constructor(video){
   this.video=video;this.ctx=document.createElement('canvas').getContext('2d',{willReadFrequently:true});
   this.last=-1;this.at=-Infinity;this.count=0;this.status='Loading body tracking…';this.frameTime=-1;
+  this.lastInferTs=0;this.lastRect=null;this.ambiguous=false;this.matchConf=0;
   this.targets=new Map();this.matchedUid='';this.matchedName='';
   this.scanMs=85;this.maxDim=416;this.stallSince=0;this.trackingLost=false;
  }
@@ -3267,24 +3272,48 @@ export class Tracker{
    this.model=model;this.status='Select a friend & aim at their shirt';
   }catch{if(!this.tag)this.status='Body tracking unavailable. Use Color Tag.'}
  }
- useTag(){this.tag=true;this.model?.close();this.model=null;this.count=0;this.status='Aim at a bright color patch on your friend'}
+ useTag(){this.tag=true;this.model?.close();this.model=null;this.clearLock(false);this.status='Aim at a bright color patch on your friend'}
  setTargets(aliveIds){
   for(const uid of this.targets.keys()){
    if(!aliveIds.has(uid))this.targets.delete(uid);
   }
  }
  clearLock(lost=false){
-  this.rect=null;this.at=-Infinity;this.count=0;this.matchedUid='';this.matchedName='';this.trackingLost=lost;
+  this.rect=null;this.lastRect=null;this.at=-Infinity;this.count=0;this.matchedUid='';this.matchedName='';
+  this.ambiguous=false;this.matchConf=0;this.trackingLost=lost;
  }
  findMatch(sampleVec,centerVec){
-  let bestUid='',bestName='',bestScore=Infinity;
+  const maxD=this.tag?.195:.24;
+  let bestUid='',bestName='',bestScore=Infinity,secondScore=Infinity;
   for(const [uid,entry] of this.targets.entries()){
    if(!matches(entry.color,sampleVec,this.tag))continue;
    if(!this.tag&&centerVec&&!matches(entry.color,centerVec,false))continue;
    const d=colorDist(entry.color,sampleVec);
-   if(d<bestScore){bestScore=d;bestUid=uid;bestName=entry.name}
+   if(d<bestScore){secondScore=bestScore;bestScore=d;bestUid=uid;bestName=entry.name}
+   else if(d<secondScore){secondScore=d}
   }
-  return {uid:bestUid,name:bestName};
+  // Reject ambiguous matches when two paired players wear similar shirt colors.
+  if(bestUid&&secondScore<Infinity&&secondScore-bestScore<0.055){
+   return {uid:'',name:'',ambiguous:true,conf:0};
+  }
+  const conf=bestUid?Math.max(0,Math.min(1,1-bestScore/maxD)):0;
+  return {uid:bestUid,name:bestName,ambiguous:false,conf};
+ }
+ handleResult(result){
+  if(!result)return null;
+  const masks=result.segmentationMasks;
+  let rect=null;
+  try{
+   rect=chest(result.landmarks);
+   if(onTarget(rect)&&masks?.length){
+    const mask=masks[rect.idx]||null;
+    if(mask&&!visibleCenter(mask))rect=null;
+   }
+  }finally{
+   // Always dispose MediaPipe segmentation masks to prevent WASM/GPU memory leaks.
+   if(masks?.length){for(const m of masks)m?.close?.()}
+  }
+  return rect;
  }
  scan(now,w,h,zoom){
   const v=this.video;if(!this.model&&!this.tag)return;
@@ -3307,17 +3336,19 @@ export class Tracker{
   const t0=performance.now();
   try{
    ctx.drawImage(v,...crop(v.videoWidth,v.videoHeight,w,h,zoom),0,0,W,H);
-   if(this.tag)rect={x:.5,y:.5,w:.135*Math.min(1,h/w),h:.135*Math.min(1,w/h),idx:0,conf:.9,head:false};
-   else this.model.detectForVideo(ctx.canvas,now,result=>{
-    const masks=result.segmentationMasks;
-    rect=chest(result.landmarks);
-    if(onTarget(rect)&&masks?.length){
-     const mask=masks[rect.idx]||null;
-     if(mask&&!visibleCenter(mask))rect=null;
-    }
-    // Dispose MediaPipe segmentation masks every frame to prevent WASM/GPU memory leaks.
-    if(masks?.length){for(const m of masks)m?.close?.()}
-   });
+   if(this.tag){
+    rect={x:.5,y:.5,w:.135*Math.min(1,h/w),h:.135*Math.min(1,w/h),idx:0,conf:.9,head:false};
+   }else{
+    // MediaPipe requires strictly monotonically increasing timestamps for VIDEO mode.
+    const ts=Math.max(now,this.lastInferTs+1);
+    this.lastInferTs=ts;
+    let cbCalled=false;
+    const ret=this.model.detectForVideo(ctx.canvas,ts,result=>{
+     cbCalled=true;
+     rect=this.handleResult(result);
+    });
+    if(!cbCalled&&ret&&typeof ret==='object')rect=this.handleResult(ret);
+   }
    this.current=rect?sample(ctx,rect):null;
   }catch{this.current=null;rect=null}
   // Adaptive inference pacing & resolution for low-end/mid-range Android devices.
@@ -3327,13 +3358,18 @@ export class Tracker{
    else if(cost<26){this.scanMs=Math.max(79,this.scanMs-4);this.maxDim=Math.min(448,this.maxDim+16)}
   }
   if(now-this.at>=260)this.count=0;
-  this.rect=rect;this.at=now;
+  // Reset lock streak if detected pose jumps suddenly between people or after brief occlusion.
+  if(rect&&this.lastRect&&Math.hypot(rect.x-this.lastRect.x,rect.y-this.lastRect.y)>.24){
+   this.count=0;
+  }
+  this.rect=rect;this.lastRect=rect;this.at=now;
   const center=rect&&!this.tag&&this.targets.size?sample(ctx,{x:.5,y:.5,w:Math.min(.055,rect.w*.6),h:Math.min(.08,rect.h*.6)}):null;
-  let yes=false;
+  let yes=false;this.ambiguous=false;this.matchConf=0;
   if(onTarget(rect)&&this.current){
    if(this.targets.size){
     const match=this.findMatch(this.current,center);
-    if(match.uid){this.matchedUid=match.uid;this.matchedName=match.name;yes=true}
+    if(match.ambiguous){this.matchedUid='';this.matchedName='';this.ambiguous=true}
+    else if(match.uid){this.matchedUid=match.uid;this.matchedName=match.name;this.matchConf=match.conf;yes=true}
     else{this.matchedUid='';this.matchedName=''}
    }else{
     this.matchedUid='';this.matchedName='';
@@ -3345,14 +3381,16 @@ export class Tracker{
   this.count=yes?this.count+1:0;
   const canPair=!this.tag||vivid(this.current);
   this.status=this.targets.size
-   ?(this.count>=2&&this.matchedName?`Locked: ${this.matchedName}`:this.tag?'Find paired friend tag':'Center a paired friend')
+   ?(this.ambiguous?'Similar shirts · Unverified':this.count>=2&&this.matchedName?`Locked: ${this.matchedName}`:this.tag?'Find paired friend tag':'Center a paired friend')
    :(onTarget(rect)&&this.current&&canPair?'Ready to pair':this.tag?'Center a vivid color tag':'Aim at a friend’s shirt');
  }
  aimData(now){
   const r=this.rect;
-  if(!r||this.trackingLost||now-this.at>=280)return {inBox:false,x:0,y:0,w:0,h:0,dx:1,dy:1,conf:0,head:false};
+  if(!r||this.trackingLost||this.ambiguous||now-this.at>=280)return {inBox:false,x:0,y:0,w:0,h:0,dx:1,dy:1,conf:0,head:false};
   const dx=(r.x-.5)/r.w,dy=(r.y-.5)/r.h;
   const inBox=Math.abs(dx)<=.5&&Math.abs(dy)<=.5;
+  const poseConf=r.conf??.8;
+  const conf=this.targets.size?Math.min(poseConf,Math.max(0,this.matchConf*.65+.35)):poseConf;
   return {
    inBox,
    x:+r.x.toFixed(4),
@@ -3361,20 +3399,20 @@ export class Tracker{
    h:+r.h.toFixed(4),
    dx:+dx.toFixed(4),
    dy:+dy.toFixed(4),
-   conf:+(r.conf??.8).toFixed(2),
+   conf:+conf.toFixed(2),
    head:!!r.head
   };
  }
  canPair(now){return !this.trackingLost&&now-this.at<280&&onTarget(this.rect)&&!!this.current&&(!this.tag||vivid(this.current))&&!this.video.paused&&this.video.readyState>=2}
- valid(now){return !this.trackingLost&&this.count>=2&&!!this.matchedUid&&now-this.at<280&&onTarget(this.rect)&&!this.video.paused&&this.video.readyState>=2&&!!this.video.srcObject?.getVideoTracks?.().some(t=>t.enabled&&!t.muted&&t.readyState==='live')}
+ valid(now){return !this.trackingLost&&!this.ambiguous&&this.count>=2&&!!this.matchedUid&&now-this.at<280&&onTarget(this.rect)&&!this.video.paused&&this.video.readyState>=2&&!!this.video.srcObject?.getVideoTracks?.().some(t=>t.enabled&&!t.muted&&t.readyState==='live')}
  pairFor(uid,name){
   if(!uid||!this.canPair(performance.now()))return false;
   this.targets.set(uid,{color:this.current.slice(),name});
   this.color=this.current.slice();
-  this.count=0;
+  this.count=0;this.ambiguous=false;
   return true;
  }
- close(){this.closed=true;this.model?.close();this.model=null;this.current=this.color=null;this.targets.clear()}
+ close(){this.closed=true;this.model?.close();this.model=null;this.current=this.color=null;this.targets.clear();this.lastRect=null}
 }
 
 </script>
@@ -3826,11 +3864,13 @@ class DuelBattle extends Battle{
   }
   if(k==='fire'){
    const now=performance.now(),cat=this.s.gun.cat;
+   const state=this.client.state;
+   const live=!!state?.start&&this.client.now()>=state.start;
    const targetUid=this.tracker?.matchedUid;
-   const target=this.client.state?.players?.[targetUid];
+   const target=state?.players?.[targetUid];
    const aim=this.tracker?.aimData(now);
-   if(!this.canFire||!this.tracker?.valid(now)||!aim?.inBox||!target||!target.alive||!this.client.connected||!$('overlay').hidden){
-    this.message('No lock',.4);
+   if(!live||!this.canFire||!this.tracker?.valid(now)||this.tracker?.ambiguous||!aim?.inBox||aim.conf<.45||!target||!target.alive||!this.client.connected||!$('overlay').hidden){
+    this.message(this.tracker?.ambiguous?'Unverified':'No lock',.4);
    }else if(now-this.lastHitAt>=interval[cat]){
     this.lastHitAt=now;
     this.client.sendAction('hit',{targetUid,shotId:this.client.nextShotId(),lockAge:Math.round(now-this.tracker.at),aim});

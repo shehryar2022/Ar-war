@@ -266,7 +266,13 @@ function disposeRoom(code) {
       if (c.graceTimer) clearTimeout(c.graceTimer);
     }
   }
+  const departedUids = room?.players ? Object.keys(room.players) : [];
   rooms.delete(code);
+  for (const uid of departedUids) {
+    const activeSocket = Array.from(clients).some((c) => !c.superseded && c.uid === uid);
+    const inOtherRoom = Array.from(rooms.values()).some((r) => !r.winnerUid && r.players[uid]);
+    if (!activeSocket && !inOtherRoom) sessions.delete(uid);
+  }
 }
 
 function finalizePlayerRemoval(room, uid, op) {

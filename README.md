@@ -4,7 +4,7 @@ Strikebeam AR is a mobile camera game with 36 weapons, a gunsmith, solo drone ba
 
 ## Host the game
 
-Import this repository into Vercel as a static project (Other). Use the repository root and no build command. The entire game is in [index.html](index.html). Open the deployed HTTPS URL in a current mobile browser. Opening the file from a phone’s downloads folder may prevent camera access.
+Deploy using `npm run build` with output directory `dist` (configured in [vercel.json](vercel.json)). Static Vercel deployments report `ws: false` on `/api/health` and automatically use Firebase Realtime Database as the active multiplayer transport. Running `npm start` (`server.js`) runs an Express + WebSocket server (`ws: true`) with in-memory authoritative combat validation, session tokens, and shot-ID deduplication. Always open over HTTPS in a current mobile browser so rear camera access works.
 
 ## Firebase setup
 
