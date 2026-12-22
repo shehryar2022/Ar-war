@@ -21,34 +21,6 @@ app.disable('x-powered-by');
 app.set('trust proxy', true);
 app.use(express.json({ limit: '64kb' }));
 
-function normalizeIp(raw) {
-  let ip = String(raw || '').split(',')[0].trim();
-  if (ip.startsWith('::ffff:')) ip = ip.slice(7);
-  if (ip === '::1' || !ip) ip = '127.0.0.1';
-  // Strip IPv4 port if present
-  if (/^\d+\.\d+\.\d+\.\d+:\d+$/.test(ip)) ip = ip.split(':')[0];
-  return ip;
-}
-
-function deriveNetId(req) {
-  const ip = normalizeIp(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '');
-  let scope = ip;
-  const v4 = ip.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
-  if (v4) {
-    const a = Number(v4[1]);
-    const b = Number(v4[2]);
-    const isPrivate =
-      a === 10 ||
-      a === 127 ||
-      (a === 192 && b === 168) ||
-      (a === 172 && b >= 16 && b <= 31);
-    scope = isPrivate ? `${v4[1]}.${v4[2]}.${v4[3]}.0/24` : ip;
-  } else if (ip.includes(':')) {
-    scope = ip.split(':').slice(0, 4).join(':') + '::/64';
-  }
-  const hash = crypto.createHash('sha256').update('strikebeam-net:' + scope).digest('hex').slice(0, 8).toUpperCase();
-  return { netId: `NET-${hash}`, scope };
-}
 
 function cleanCallsign(raw) {
   return String(raw || 'Ranger').replace(/[^a-zA-Z0-9 _-]/g, '').trim().slice(0, 14) || 'Ranger';
@@ -84,7 +56,6 @@ function roomSummary(room) {
     code: room.code,
     title: room.title,
     visibility: room.visibility,
-    netId: room.netId,
     hostUid: room.hostUid,
     hostName: room.players[room.hostUid]?.name || 'Host',
     playerCount: players.length,
@@ -101,7 +72,6 @@ function serializeRoom(room) {
     code: room.code,
     title: room.title,
     visibility: room.visibility,
-    netId: room.netId,
     maxPlayers: room.maxPlayers,
     hostUid: room.hostUid,
     created: room.created,
@@ -124,15 +94,13 @@ function sendJson(ws, payload) {
   }
 }
 
-function getPublicRoomsForNet(netId) {
+function getPublicRooms() {
   const now = Date.now();
   const list = [];
   for (const room of rooms.values()) {
     if (
       room.visibility === 'public' &&
-      room.netId === netId &&
       !room.winnerUid &&
-      !room.start &&
       now - room.created < ROOM_TTL_MS &&
       Object.keys(room.players).length > 0
     ) {
@@ -143,12 +111,10 @@ function getPublicRoomsForNet(netId) {
   return list;
 }
 
-function broadcastPublicRooms(netId) {
-  const list = getPublicRoomsForNet(netId);
+function broadcastPublicRooms() {
+  const list = getPublicRooms();
   for (const c of clients) {
-    if (c.netId === netId) {
-      sendJson(c.ws, { type: 'rooms:public', netId, rooms: list });
-    }
+    sendJson(c.ws, { type: 'rooms:public', rooms: list });
   }
 }
 
@@ -199,11 +165,12 @@ function removePlayerFromRoom(client, op = 'leave') {
   const player = room.players[client.uid];
 
   if (room.winnerUid) {
+    delete room.players[client.uid];
     const anyLeft = Array.from(clients).some((c) => c.roomCode === code);
-    if (!anyLeft) {
+    if (!anyLeft || Object.keys(room.players).length === 0) {
       rooms.delete(code);
-      broadcastPublicRooms(room.netId);
     }
+    broadcastPublicRooms();
     return;
   }
 
@@ -220,7 +187,7 @@ function removePlayerFromRoom(client, op = 'leave') {
     if (remaining.length === 0) {
       room.winnerUid = '__closed__';
       rooms.delete(code);
-      broadcastPublicRooms(room.netId);
+      broadcastPublicRooms();
       return;
     }
     if (room.hostUid === client.uid) {
@@ -234,19 +201,26 @@ function removePlayerFromRoom(client, op = 'leave') {
       room.start = now + 3500;
     }
     broadcastRoom(room);
-    broadcastPublicRooms(room.netId);
+    broadcastPublicRooms();
     return;
   }
 
   // Live match leave/timeout: eliminate player, check last-player-standing
   player.alive = false;
   player.hp = 0;
+  const remainingCount = Object.keys(room.players).length;
   const alive = Object.values(room.players).filter((p) => p.alive);
-  if (alive.length <= 1) {
-    room.winnerUid = alive[0]?.uid || '__closed__';
+  if (remainingCount <= 1 || alive.length === 0) {
+    room.winnerUid = '__closed__';
+    rooms.delete(code);
+    broadcastPublicRooms();
+    return;
+  }
+  if (alive.length === 1) {
+    room.winnerUid = alive[0].uid;
   }
   broadcastRoom(room);
-  broadcastPublicRooms(room.netId);
+  broadcastPublicRooms();
 }
 
 // Serve static PWA files cleanly
@@ -288,12 +262,11 @@ app.get('/api/version', (_req, res) => {
   });
 });
 
-app.get('/api/network-info', (req, res) => {
-  const { netId } = deriveNetId(req);
+app.get('/api/network-info', (_req, res) => {
   res.setHeader('Cache-Control', 'no-store, max-age=0');
   res.json({
-    netId,
-    nearbyOnly: true,
+    ok: true,
+    nearbyOnly: false,
   });
 });
 
@@ -344,13 +317,11 @@ const server = http.createServer(app);
 const wss = new WebSocketServer({ server, path: '/ws' });
 
 wss.on('connection', (ws, req) => {
-  const { netId } = deriveNetId(req);
   const url = new URL(req.url || '/ws', 'http://localhost');
   const queryVersion = url.searchParams.get('v') || '';
 
   const client = {
     ws,
-    netId,
     uid: 'P-' + crypto.randomBytes(6).toString('hex').toUpperCase(),
     callsign: 'Ranger',
     gun: 0,
@@ -363,7 +334,6 @@ wss.on('connection', (ws, req) => {
     type: 'system:version',
     version: APP_VERSION,
     mandatory: true,
-    netId: client.netId,
     serverNow: Date.now(),
   });
 
@@ -376,7 +346,7 @@ wss.on('connection', (ws, req) => {
     });
   }
 
-  sendJson(ws, { type: 'rooms:public', netId: client.netId, rooms: getPublicRoomsForNet(client.netId) });
+  sendJson(ws, { type: 'rooms:public', rooms: getPublicRooms() });
 
   ws.on('pong', () => {
     client.isAlive = true;
@@ -409,16 +379,15 @@ wss.on('connection', (ws, req) => {
       sendJson(ws, {
         type: 'hello:ack',
         uid: client.uid,
-        netId: client.netId,
         version: APP_VERSION,
         serverNow: now,
       });
-      sendJson(ws, { type: 'rooms:public', netId: client.netId, rooms: getPublicRoomsForNet(client.netId) });
+      sendJson(ws, { type: 'rooms:public', rooms: getPublicRooms() });
       return;
     }
 
     if (msg.type === 'rooms:list') {
-      sendJson(ws, { type: 'rooms:public', netId: client.netId, rooms: getPublicRoomsForNet(client.netId) });
+      sendJson(ws, { type: 'rooms:public', rooms: getPublicRooms() });
       return;
     }
 
@@ -437,7 +406,6 @@ wss.on('connection', (ws, req) => {
         code,
         title: cleanTitle(msg.title, client.callsign),
         visibility,
-        netId: client.netId,
         maxPlayers: MAX_PLAYERS,
         hostUid: client.uid,
         created: now,
@@ -455,7 +423,7 @@ wss.on('connection', (ws, req) => {
       rooms.set(code, room);
       client.roomCode = code;
       sendJson(ws, { type: 'room:joined', state: serializeRoom(room), serverNow: now });
-      broadcastPublicRooms(client.netId);
+      broadcastPublicRooms();
       return;
     }
 
@@ -474,13 +442,6 @@ wss.on('connection', (ws, req) => {
         sendJson(ws, { type: 'room:error', message: 'Room not found or already closed.' });
         return;
       }
-      if (room.netId !== client.netId) {
-        sendJson(ws, {
-          type: 'room:error',
-          message: 'Nearby network only: connect all players to the same Wi-Fi or hotspot to join.',
-        });
-        return;
-      }
       if (msg.uid && /^[A-Za-z0-9_-]{4,48}$/.test(String(msg.uid))) client.uid = String(msg.uid);
       client.callsign = cleanCallsign(msg.callsign ?? client.callsign);
       client.gun = cleanGun(msg.gun ?? client.gun);
@@ -491,10 +452,6 @@ wss.on('connection', (ws, req) => {
 
       const existing = room.players[client.uid];
       if (!existing) {
-        if (room.start > 0) {
-          sendJson(ws, { type: 'room:error', message: 'Match already started. Create or join a waiting room.' });
-          return;
-        }
         if (Object.keys(room.players).length >= room.maxPlayers) {
           sendJson(ws, { type: 'room:error', message: 'Room is full (10/10 players).' });
           return;
@@ -504,7 +461,9 @@ wss.on('connection', (ws, req) => {
           sendJson(ws, { type: 'room:error', message: 'Room is full (10/10 players).' });
           return;
         }
-        room.players[client.uid] = makePlayer(client.uid, client.callsign, client.gun, slot, now);
+        const np = makePlayer(client.uid, client.callsign, client.gun, slot, now);
+        if (room.start > 0) np.ready = true;
+        room.players[client.uid] = np;
       } else {
         existing.seen = now;
         existing.name = client.callsign;
@@ -519,7 +478,7 @@ wss.on('connection', (ws, req) => {
 
       sendJson(ws, { type: 'room:joined', state: serializeRoom(room), serverNow: now });
       broadcastRoom(room);
-      broadcastPublicRooms(room.netId);
+      broadcastPublicRooms();
       return;
     }
 
@@ -570,7 +529,7 @@ wss.on('connection', (ws, req) => {
           room.action = 'start';
         }
         broadcastRoom(room);
-        broadcastPublicRooms(room.netId);
+        broadcastPublicRooms();
         return;
       }
 
@@ -588,7 +547,7 @@ wss.on('connection', (ws, req) => {
         room.actor = client.uid;
         room.action = 'start';
         broadcastRoom(room);
-        broadcastPublicRooms(room.netId);
+        broadcastPublicRooms();
         return;
       }
 
@@ -624,7 +583,7 @@ wss.on('connection', (ws, req) => {
           }
         }
         broadcastRoom(room);
-        if (room.winnerUid) broadcastPublicRooms(room.netId);
+        if (room.winnerUid) broadcastPublicRooms();
         return;
       }
 
@@ -674,9 +633,8 @@ setInterval(() => {
       (room.winnerUid && (!anyConnected || now - room.updated > 60000)) ||
       (!anyConnected && now - room.updated > 120000)
     ) {
-      const netId = room.netId;
       rooms.delete(code);
-      broadcastPublicRooms(netId);
+      broadcastPublicRooms();
     }
   }
 }, 20000);

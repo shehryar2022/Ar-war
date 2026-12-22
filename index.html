@@ -438,7 +438,7 @@ button:disabled{filter:saturate(.37);opacity:.54;cursor:default;pointer-events:n
 </style>
 </head><body>
 <main id="app">
-<div id="netBanner" hidden role="status">Offline · Reconnecting to nearby room server…</div>
+<div id="netBanner" hidden role="status">Offline · Reconnecting to live room server…</div>
 <div id="updateGate" hidden role="alertdialog" aria-modal="true" aria-label="Mandatory update required"></div>
 <section id="loginScreen" aria-label="Player login">
  <div class="bay"></div>
@@ -2001,7 +2001,7 @@ export class Battle{
 }
 
 </script>
-<script type="text/plain" data-module="rooms.js">// Authoritative 10-player nearby-network rooms over WebSockets (Express) or Firebase Realtime Database (Vercel/static).
+<script type="text/plain" data-module="rooms.js">// Authoritative 10-player public & private rooms over WebSockets (Express) or Firebase Realtime Database (Vercel/static).
 export const APP_VERSION='2.0.0';
 export const damage=[14,11,32,44,19,16],interval=[270,230,730,950,380,330];
 const letters='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -2079,14 +2079,6 @@ export function watchFirebaseVersion(onNewVersion){
   },()=>{});
  }catch{}
 }
-export async function syncNetworkPresence(netId){
- try{
-  const mod=loaded||await prepareLogin();
-  const u=mod?.auth?.currentUser;
-  if(!mod?.db||!mod?.rtdb||!u||!netId||!/^NET-[A-Z0-9]{6,16}$/.test(netId))return;
-  await mod.rtdb.set(mod.rtdb.ref(mod.db,'strikebeamV1/networkPresence/'+u.uid),{netId,updated:Date.now()});
- }catch{}
-}
 export function getAccountUid(){
  const fbUid=loaded?.auth?.currentUser?.uid;
  if(fbUid&&/^[A-Za-z0-9_-]{6,48}$/.test(fbUid))return fbUid;
@@ -2146,18 +2138,9 @@ export async function checkServerVersion(){
   return await res.json();
  }catch{return null}
 }
-export async function fetchNetworkInfo(){
- try{
-  const res=await fetch('/api/network-info',{cache:'no-store'});
-  if(!res.ok)return {netId:'NET-LOCAL01'};
-  return await res.json();
- }catch{return {netId:'NET-LOCAL01'}}
-}
-
 export function roomError(e){
  const msg=String(e?.message||e||'Connection error');
- if(/nearby network/i.test(msg))return msg;
- if(/permission_denied|permission denied/i.test(msg))return 'Nearby network only or room unavailable. Make sure friends are on the same Wi-Fi and signed in.';
+ if(/permission_denied|permission denied/i.test(msg))return 'Room access denied or outdated database rules. Please sign in and retry.';
  if(/full|10\/10/i.test(msg))return 'Room is full (10/10 players).';
  if(/offline|network/i.test(msg))return 'Server connection lost. Reconnecting…';
  return msg.slice(0,150);
@@ -2166,10 +2149,10 @@ export function roomError(e){
 export class RoomClient{
  constructor(p,hooks){
   this.p=p;this.hooks=hooks||{};
-  this.uid=getAccountUid();this.netId='';this.offset=0;this.connected=false;
-  this.state=null;this.code='';this.closed=false;this.mode='';
+  this.uid=getAccountUid();this.offset=0;this.connected=false;
+  this.state=null;this.code='';this.closed=false;this.mode='';this.hasOffset=false;
   this.ws=null;this.pingTimer=null;this.reconnTimer=null;
-  this.fb=null;this.publicUnsub=null;this.roomUnsub=null;this.offsetUnsub=null;this.hostOnDisconnect=null;
+  this.fb=null;this.publicUnsub=null;this.roomUnsub=null;this.offsetUnsub=null;this.hostOnDisconnect=null;this.roomOnDisconnect=null;
  }
  now(){return Date.now()+this.offset}
  async detectTransport(){
@@ -2224,18 +2207,16 @@ export class RoomClient{
    ws.onmessage=ev=>{
     let m;try{m=JSON.parse(ev.data)}catch{return}
     if(m.serverNow)this.offset=m.serverNow-Date.now();
-    if(m.netId)this.netId=m.netId;
     if(m.type==='mandatory_update'||(m.type==='system:version'&&m.version&&m.version!==APP_VERSION)){
      this.hooks.onMandatoryUpdate?.(m);
      return;
     }
     if(m.type==='hello:ack'){
      if(m.uid)this.uid=m.uid;
-     this.hooks.onNetwork?.(this.netId);
      return;
     }
     if(m.type==='rooms:public'){
-     this.hooks.onPublicRooms?.(m.rooms||[],m.netId||this.netId);
+     this.hooks.onPublicRooms?.(m.rooms||[]);
      return;
     }
     if(m.type==='room:joined'||m.type==='room:state'){
@@ -2301,18 +2282,13 @@ export class RoomClient{
     const t=setTimeout(()=>{if(!done){done=true;res()}},1500);
     this.offsetUnsub=mod.rtdb.onValue(mod.rtdb.ref(mod.db,'.info/serverTimeOffset'),snap=>{
      const v=snap.val();
-     if(typeof v==='number')this.offset=v;
+     if(typeof v==='number'){this.offset=v;this.hasOffset=true}
      if(!done){done=true;clearTimeout(t);res()}
     },()=>{if(!done){done=true;clearTimeout(t);res()}});
    });
   }
-  const info=await fetchNetworkInfo();
-  const netId=info?.netId&&/^NET-[A-Z0-9]{6,16}$/.test(info.netId)?info.netId:'NET-PUBLIC01';
-  this.netId=netId;
-  await syncNetworkPresence(netId);
   this.connected=true;
   this.hooks.onConnection?.(true);
-  this.hooks.onNetwork?.(this.netId);
   this.watchPublicRoomsRtdb();
   clearInterval(this.pingTimer);
   this.pingTimer=setInterval(()=>{
@@ -2323,24 +2299,24 @@ export class RoomClient{
  }
  watchPublicRoomsRtdb(){
   const mod=this.fb;
-  if(!mod?.db||!this.netId)return;
+  if(!mod?.db)return;
   this.publicUnsub?.();
-  const q=mod.rtdb.query(mod.rtdb.ref(mod.db,'strikebeamV1/publicRooms'),mod.rtdb.orderByChild('netId'),mod.rtdb.equalTo(this.netId));
+  const q=mod.rtdb.ref(mod.db,'strikebeamV1/publicRooms');
   this.publicUnsub=mod.rtdb.onValue(q,snap=>{
    const val=snap.val()||{};
-   const now=this.now(),cutoff=now-ROOM_TTL_MS,staleCut=now-120000;
+   const now=this.now(),cutoff=now-ROOM_TTL_MS,staleCut=now-180000;
    const list=[];
    for(const r of Object.values(val)){
     if(!r||!r.code)continue;
-    const expired=(r.created&&r.created<cutoff)||(r.updated&&r.updated<staleCut);
-    if(r.playerCount<=0||r.started||expired){
-     if(expired||r.started)mod.rtdb.remove(mod.rtdb.ref(mod.db,'strikebeamV1/publicRooms/'+r.code)).catch(()=>{});
+    const expired=this.hasOffset&&((r.created&&r.created<cutoff)||(r.updated&&r.updated<staleCut));
+    if(r.playerCount<=0||expired){
+     if(expired)mod.rtdb.remove(mod.rtdb.ref(mod.db,'strikebeamV1/publicRooms/'+r.code)).catch(()=>{});
      continue;
     }
     list.push(r);
    }
    list.sort((a,b)=>(b.updated||0)-(a.updated||0));
-   this.hooks.onPublicRooms?.(list,this.netId);
+   this.hooks.onPublicRooms?.(list);
   },err=>{
    if(!this.code)this.hooks.onError?.(roomError(err));
   });
@@ -2350,20 +2326,39 @@ export class RoomClient{
   if(!mod?.db||!code)return;
   this.roomUnsub?.();
   const roomRef=mod.rtdb.ref(mod.db,'strikebeamV1/rooms/'+code);
+  const pubRef=mod.rtdb.ref(mod.db,'strikebeamV1/publicRooms/'+code);
   this.roomUnsub=mod.rtdb.onValue(roomRef,snap=>{
    const prev=this.state;
    const val=snap.val();
    if(!val){
+    this.hostOnDisconnect?.cancel().catch(()=>{});this.hostOnDisconnect=null;
+    this.roomOnDisconnect?.cancel().catch(()=>{});this.roomOnDisconnect=null;
+    mod.rtdb.remove(pubRef).catch(()=>{});
     if(this.code===code&&prev&&!prev.winnerUid){
      this.state={...prev,winnerUid:'__closed__'};
      this.hooks.onState?.(this.state,prev);
     }
     return;
    }
-   if(val.winnerUid&&val.visibility==='public'){
-    this.hostOnDisconnect?.cancel().catch(()=>{});
-    this.hostOnDisconnect=null;
-    mod.rtdb.remove(mod.rtdb.ref(mod.db,'strikebeamV1/publicRooms/'+code)).catch(()=>{});
+   if(val.winnerUid){
+    this.hostOnDisconnect?.cancel().catch(()=>{});this.hostOnDisconnect=null;
+    this.roomOnDisconnect?.cancel().catch(()=>{});this.roomOnDisconnect=null;
+    if(val.visibility==='public')mod.rtdb.remove(pubRef).catch(()=>{});
+   }else if(val.hostUid===this.uid){
+    const count=Object.keys(val.players||{}).length;
+    if(count<=1&&!val.start){
+     if(!this.roomOnDisconnect){
+      try{this.roomOnDisconnect=mod.rtdb.onDisconnect(roomRef);this.roomOnDisconnect.remove().catch(()=>{})}catch{this.roomOnDisconnect=null}
+     }
+    }else if(this.roomOnDisconnect){
+     this.roomOnDisconnect.cancel().catch(()=>{});this.roomOnDisconnect=null;
+    }
+    if(val.visibility==='public'&&!this.hostOnDisconnect){
+     try{this.hostOnDisconnect=mod.rtdb.onDisconnect(pubRef);this.hostOnDisconnect.remove().catch(()=>{})}catch{this.hostOnDisconnect=null}
+    }
+    if(prev&&prev.hostUid!==this.uid&&val.visibility==='public'){
+     this.syncPublicSummary(val).catch(()=>{});
+    }
    }
    this.state=val;this.code=val.code||code;
    this.hooks.onState?.(this.state,prev);
@@ -2376,7 +2371,7 @@ export class RoomClient{
   if(!mod?.db||!room||room.visibility!=='public'||!room.code)return;
   const pubRef=mod.rtdb.ref(mod.db,'strikebeamV1/publicRooms/'+room.code);
   const players=Object.values(room.players||{});
-  if(room.winnerUid||room.start>0||players.length===0){
+  if(room.winnerUid||players.length===0){
    this.hostOnDisconnect?.cancel().catch(()=>{});
    this.hostOnDisconnect=null;
    await mod.rtdb.remove(pubRef).catch(()=>{});
@@ -2386,13 +2381,12 @@ export class RoomClient{
    code:room.code,
    title:room.title||cleanTitle('',room.players?.[room.hostUid]?.name||'Host'),
    visibility:'public',
-   netId:room.netId,
    hostUid:room.hostUid,
    hostName:cleanCallsign(room.players?.[room.hostUid]?.name||'Host'),
    playerCount:players.length,
    aliveCount:players.filter(p=>p.alive).length,
    maxPlayers:10,
-   started:false,
+   started:!!(room.start>0),
    created:room.created||this.now(),
    updated:mod.rtdb.serverTimestamp()
   }).catch(()=>{});
@@ -2435,7 +2429,6 @@ export class RoomClient{
     code,
     title:cleanRoomTitle,
     visibility:vis,
-    netId:this.netId,
     maxPlayers:10,
     hostUid:this.uid,
     created:mod.rtdb.serverTimestamp(),
@@ -2459,11 +2452,12 @@ export class RoomClient{
    if(!res.committed)continue;
    const room=res.snapshot.val();
    this.state=room;this.code=code;
-   this.watchRoomRtdb(code);
+   try{this.roomOnDisconnect=mod.rtdb.onDisconnect(roomRef);await this.roomOnDisconnect.remove()}catch{this.roomOnDisconnect=null}
    if(vis==='public'){
     const pubRef=mod.rtdb.ref(mod.db,'strikebeamV1/publicRooms/'+code);
     try{this.hostOnDisconnect=mod.rtdb.onDisconnect(pubRef);await this.hostOnDisconnect.remove()}catch{this.hostOnDisconnect=null}
    }
+   this.watchRoomRtdb(code);
    await this.syncPublicSummary(room);
    this.hooks.onState?.(room,null);
    return room;
@@ -2501,23 +2495,15 @@ export class RoomClient{
      if(!settled){settled=true;clearTimeout(t);reject(err)}
     });
    });
-   if(!initial||initial.winnerUid||this.now()-(initial.created||0)>ROOM_TTL_MS){
-    if(!initial||initial.visibility==='public')await mod.rtdb.remove(pubRef).catch(()=>{});
+   if(!initial||initial.winnerUid||(this.hasOffset&&initial.created&&this.now()-initial.created>ROOM_TTL_MS)){
+    if(!initial||initial.winnerUid||initial.visibility==='public')await mod.rtdb.remove(pubRef).catch(()=>{});
     throw Error('Room not found or already closed.');
-   }
-   if(initial.netId!==this.netId){
-    throw Error('Nearby network only: connect all players to the same Wi-Fi or hotspot to join.');
-   }
-   if(initial.start>0&&!initial.players?.[this.uid]){
-    await mod.rtdb.remove(pubRef).catch(()=>{});
-    throw Error('Match already started. Create or join a waiting room.');
    }
    const name=cleanCallsign(this.p.callsign);
    const gun=cleanGun(this.p.gun);
    let failReason='';
    const res=await mod.rtdb.runTransaction(roomRef,cur=>{
-    if(!cur||cur.winnerUid||this.now()-(cur.created||0)>ROOM_TTL_MS){failReason='Room not found or already closed.';return}
-    if(cur.netId!==this.netId){failReason='Nearby network only: connect all players to the same Wi-Fi or hotspot to join.';return}
+    if(!cur||cur.winnerUid||(this.hasOffset&&cur.created&&this.now()-cur.created>ROOM_TTL_MS)){failReason='Room not found or already closed.';return}
     const players=cur.players?{...cur.players}:{};
     if(players[this.uid]){
      const me={...players[this.uid],name,seen:mod.rtdb.serverTimestamp()};
@@ -2525,7 +2511,6 @@ export class RoomClient{
      players[this.uid]=me;
      return {...cur,players,rev:(cur.rev||1)+1,updated:mod.rtdb.serverTimestamp(),actor:this.uid,target:this.uid,action:'ping'};
     }
-    if(cur.start>0){failReason='Match already started. Create or join a waiting room.';return}
     const count=Object.keys(players).length;
     if(count>=10){failReason='Room is full (10/10 players).';return}
     const used=new Set(Object.values(players).map(p=>p.slot));
@@ -2534,7 +2519,7 @@ export class RoomClient{
     if(slot<0){failReason='Room is full (10/10 players).';return}
     players[this.uid]={
      uid:this.uid,name,gun,slot,hp:100,alive:true,kills:0,deaths:0,
-     pill:1,stim:1,healAt:0,shot:0,seen:mod.rtdb.serverTimestamp(),ready:false
+     pill:1,stim:1,healAt:0,shot:0,seen:mod.rtdb.serverTimestamp(),ready:!!(cur.start>0)
     };
     const list=Object.values(players);
     return {
@@ -2550,7 +2535,7 @@ export class RoomClient{
     };
    });
    if(!res.committed){
-    if(failReason==='Room not found or already closed.'||failReason.startsWith('Match already started')){
+    if(failReason==='Room not found or already closed.'){
      await mod.rtdb.remove(pubRef).catch(()=>{});
     }
     throw Error(failReason||'Could not join room.');
@@ -2567,7 +2552,7 @@ export class RoomClient{
    preUnsub?.();preUnsub=null;
    const msg=String(e?.message||e||'');
    if(/permission_denied|permission denied/i.test(msg)){
-    throw Error('Nearby network only: connect all players to the same Wi-Fi or hotspot to join.');
+    throw Error('Room access denied or Firebase rules need updating.');
    }
    throw e;
   }
@@ -2593,7 +2578,23 @@ export class RoomClient{
    const live=cur.start>0&&now>=cur.start;
 
    if(op==='leave'){
-    if(!cur.start&&!cur.winnerUid){
+    if(cur.winnerUid){
+     delete players[uid];
+     const rem=Object.keys(players);
+     if(rem.length===0)return null;
+     return {
+      ...cur,
+      players,
+      playerCount:rem.length,
+      aliveCount:Object.values(players).filter(p=>p.alive).length,
+      rev:(cur.rev||1)+1,
+      updated:mod.rtdb.serverTimestamp(),
+      actor:uid,
+      target:uid,
+      action:'leave'
+     };
+    }
+    if(!cur.start){
      const keys=Object.keys(players);
      if(keys.length<=1)return null;
      delete players[uid];
@@ -2612,14 +2613,15 @@ export class RoomClient{
       action:'leave'
      };
     }
-    if(cur.winnerUid)return;
+    const keys=Object.keys(players);
+    if(keys.length<=1)return null;
     me.alive=false;me.hp=0;me.seen=mod.rtdb.serverTimestamp();
     const alive=Object.values(players).filter(p=>p.alive);
     return {
      ...cur,
      players,
      aliveCount:alive.length,
-     winnerUid:alive.length<=1?(alive[0]?.uid||'__closed__'):cur.winnerUid,
+     winnerUid:alive.length<=1?(alive[0]?.uid||'__closed__'):'',
      rev:(cur.rev||1)+1,
      updated:mod.rtdb.serverTimestamp(),
      actor:uid,
@@ -2628,7 +2630,7 @@ export class RoomClient{
     };
    }
 
-   if(cur.winnerUid||now-(cur.created||0)>ROOM_TTL_MS)return;
+   if(cur.winnerUid||(this.hasOffset&&cur.created&&now-cur.created>ROOM_TTL_MS))return;
 
    if(op==='ping'){
     me.seen=mod.rtdb.serverTimestamp();
@@ -2720,14 +2722,16 @@ export class RoomClient{
   if(errMsg){this.hooks.onError?.(errMsg);return}
   if(res.committed){
    const val=res.snapshot.val();
-   if(!val){
+   if(!val||val.winnerUid){
     this.hostOnDisconnect?.cancel().catch(()=>{});this.hostOnDisconnect=null;
+    this.roomOnDisconnect?.cancel().catch(()=>{});this.roomOnDisconnect=null;
     await mod.rtdb.remove(mod.rtdb.ref(mod.db,'strikebeamV1/publicRooms/'+code)).catch(()=>{});
    }else{
-    if(op==='leave'&&!val.winnerUid&&val.hostUid!==uid){
+    if(op==='leave'&&val.hostUid!==uid){
      this.hostOnDisconnect?.cancel().catch(()=>{});this.hostOnDisconnect=null;
+     this.roomOnDisconnect?.cancel().catch(()=>{});this.roomOnDisconnect=null;
     }
-    if(val.visibility==='public'&&(op==='leave'||op==='ping'||op==='ready'||op==='start'||val.winnerUid)){
+    if(val.visibility==='public'&&(op==='leave'||op==='ping'||op==='ready'||op==='start')){
      await this.syncPublicSummary(val);
     }
    }
@@ -2736,12 +2740,20 @@ export class RoomClient{
  close(){
   if(this.closed)return;
   this.closed=true;clearInterval(this.pingTimer);clearTimeout(this.reconnTimer);
+  const code=this.code,st=this.state,fb=this.fb;
   if(this.mode==='rtdb'){
-   if(this.code)this.sendActionRtdb('leave').catch(()=>{});
+   this.hostOnDisconnect?.cancel().catch(()=>{});this.hostOnDisconnect=null;
+   this.roomOnDisconnect?.cancel().catch(()=>{});this.roomOnDisconnect=null;
+   if(code){
+    if(fb?.db&&st?.visibility==='public'&&(Object.keys(st.players||{}).length<=1||st.winnerUid)){
+     fb.rtdb.remove(fb.rtdb.ref(fb.db,'strikebeamV1/publicRooms/'+code)).catch(()=>{});
+    }
+    this.sendActionRtdb('leave').catch(()=>{});
+   }
    this.publicUnsub?.();this.roomUnsub?.();this.offsetUnsub?.();
    this.publicUnsub=this.roomUnsub=this.offsetUnsub=null;
-  }else if(this.code){
-   this.sendRaw({type:'room:action',code:this.code,op:'leave'});
+  }else if(code){
+   this.sendRaw({type:'room:action',code,op:'leave'});
   }
   try{this.ws?.close()}catch{}
   this.ws=null;this.code='';this.state=null;this.connected=false;
@@ -2894,7 +2906,7 @@ export class Tracker{
 
 </script>
 <script type="text/plain" data-module="duel.js">import {Battle,audio} from './battle.js';
-import {RoomClient,roomError,interval,fetchNetworkInfo} from './rooms.js';
+import {RoomClient,roomError,interval} from './rooms.js';
 import {GUNS} from './catalog.js';
 import {Tracker,autoReady} from './vision.js';
 import {I} from './icons.js';
@@ -2909,7 +2921,7 @@ const stopFeed=stream=>stream?.getTracks().forEach(track=>track.stop());
 export function duelMenu(p,hooks,input=''){
  const {popup,quit,toast}=hooks;
  let client=null,match=null,closed=false,busy=false,started=false;
- let tab=input?'code':'public',visibility='public',publicRooms=[],netId='',roomTitle='';
+ let tab=input?'code':'public',visibility='public',publicRooms=[],roomTitle='';
  const video=$('livePreview'),badge=document.createElement('button');
  badge.id='camStatus';$('app').append(badge);
  let feed,opening=false;
@@ -2949,8 +2961,7 @@ export function duelMenu(p,hooks,input=''){
  function ensureClient(){
   if(client)return client;
   client=new RoomClient(p,{
-   onNetwork:id=>{netId=id;if(!closed&&!client?.state&&!match)menu()},
-   onPublicRooms:(rooms,id)=>{publicRooms=rooms||[];if(id)netId=id;if(!closed&&!client?.state&&!match)menu()},
+   onPublicRooms:rooms=>{publicRooms=rooms||[];if(!closed&&!client?.state&&!match)menu()},
    onState:(s,prev)=>{if(!closed)changed(s,prev)},
    onError:msg=>{if(closed)return;if(match)toast(msg);else text('roomMsg',msg)},
    onMandatoryUpdate:info=>{cleanup();hooks.onMandatoryUpdate?.(info)}
@@ -2960,37 +2971,36 @@ export function duelMenu(p,hooks,input=''){
 
  function menu(){
   if(closed||match||client?.state)return;
-  const netLabel=esc(netId||'Checking…');
   let body='';
   if(tab==='public'){
    const rows=publicRooms.length
     ?publicRooms.map(r=>`<div class="publicItem">
-      <div><strong>${esc(r.title)}</strong><small>${esc(r.hostName)} · ${r.playerCount}/${r.maxPlayers} players · ${r.started?'In match':'Waiting'}</small></div>
+      <div><strong>${esc(r.title)}</strong><small>${esc(r.hostName)} · ${r.playerCount}/${r.maxPlayers} players · ${r.started?'In match · Joinable':'Waiting'}</small></div>
       <button class="primary" data-join="${esc(r.code)}" ${r.playerCount>=r.maxPlayers?'disabled':''}>${r.playerCount>=r.maxPlayers?'Full':'Join'}</button>
      </div>`).join('')
-    :`<p class="note">No public rooms found on your Wi-Fi right now. Switch to <b>Create Room</b> or connect friends to the same network.</p>`;
-   body=`<div class="publicHead"><small>${publicRooms.length} public ${publicRooms.length===1?'room':'rooms'} nearby</small><button class="panel" id="refreshRooms">${I('refresh',16)} Refresh</button></div>
+    :`<p class="note">No public servers live right now. Create a Public server or join a Private room with its code.</p>`;
+   body=`<div class="publicHead"><small>${publicRooms.length} public ${publicRooms.length===1?'server':'servers'} live</small><button class="panel" id="refreshRooms">${I('refresh',16)} Refresh</button></div>
     <div class="publicList">${rows}</div>`;
   }else if(tab==='create'){
    body=`<input id="roomTitleInput" class="signInput" type="text" maxlength="24" placeholder="Room name (e.g. Squad Arena)" value="${esc(roomTitle)}" autocomplete="off">
     <div class="visRow">
-     <button type="button" data-vis="public" class="${visibility==='public'?'active':''}">${I('wifi',18)} Public (Nearby)</button>
-     <button type="button" data-vis="private" class="${visibility==='private'?'active':''}">${I('lock',18)} Private (Code)</button>
+     <button type="button" data-vis="public" class="${visibility==='public'?'active':''}">${I('wifi',18)} Public Server</button>
+     <button type="button" data-vis="private" class="${visibility==='private'?'active':''}">${I('lock',18)} Private (Code Only)</button>
     </div>
-    <button class="primary" id="makeRoom">${I('plus',20)} Create 10-Player Room</button>`;
+    <button class="primary" id="makeRoom">${I('plus',20)} Create 10-Player Server</button>`;
   }else{
-   body=`<form id="joinForm"><input id="codeInput" aria-label="Room code" placeholder="8-CHAR CODE" maxlength="9" autocomplete="off" spellcheck="false" value="${esc(input)}"><button class="primary" type="submit">Join</button></form>`;
+   body=`<form id="joinForm"><input id="codeInput" aria-label="Room code" placeholder="8-CHAR CODE" maxlength="9" autocomplete="off" spellcheck="false" value="${esc(input)}"><button class="primary" type="submit">Join Server</button></form>`;
   }
 
   popup('Live shooting',`<div class="duelIntro">
-   <div class="netBadge">${I('wifi',16)} Same Wi-Fi Only · ${netLabel} · Max 10 Players</div>
+   <div class="netBadge">${I('team',16)} Public & Private Servers · Max 10 Players</div>
    <div class="roomTabs">
-    <button type="button" data-tab="public" class="${tab==='public'?'active':''}">Public Rooms</button>
-    <button type="button" data-tab="create" class="${tab==='create'?'active':''}">Create Room</button>
-    <button type="button" data-tab="code" class="${tab==='code'?'active':''}">Join Code</button>
+    <button type="button" data-tab="public" class="${tab==='public'?'active':''}">Public Servers</button>
+    <button type="button" data-tab="create" class="${tab==='create'?'active':''}">Create Server</button>
+    <button type="button" data-tab="code" class="${tab==='code'?'active':''}">Join by Code</button>
    </div>
    ${body}
-   <p class="note">Only nearby players on the same Wi-Fi/hotspot can see and join rooms. Camera video stays strictly on your phone.</p>
+   <p class="note">Public servers are visible to everyone. Private servers stay hidden and require the 8-character code. Video stays on your phone.</p>
    <div id="roomMsg" role="status"></div></div>`,'duel');
 
   document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{
@@ -3018,7 +3028,7 @@ export function duelMenu(p,hooks,input=''){
 
  async function createRoom(){
   if(busy)return;
-  busy=true;text('roomMsg','Creating nearby room…');
+  busy=true;text('roomMsg','Creating server…');
   try{
    const title=$('roomTitleInput')?.value.trim()||roomTitle.trim();
    await ensureClient().createRoom({title,visibility});
@@ -3031,7 +3041,16 @@ export function duelMenu(p,hooks,input=''){
   busy=true;text('roomMsg','Joining room '+code+'…');
   try{
    await ensureClient().joinRoom(code);
-  }catch(e){if(!closed)text('roomMsg',roomError(e))}
+  }catch(e){
+   if(!closed){
+    const msg=roomError(e);
+    if(/not found|closed/i.test(msg)){
+     publicRooms=publicRooms.filter(r=>r.code!==code);
+     if(tab==='public')menu();
+    }
+    text('roomMsg',msg);
+   }
+  }
   finally{busy=false}
  }
 
@@ -3063,7 +3082,7 @@ export function duelMenu(p,hooks,input=''){
   }).join('');
 
   popup(`${esc(s.title||'Live Room')} (${count}/10)`,`<div class="duelIntro">
-   <div class="netBadge">${s.visibility==='private'?I('lock',15)+' Private':I('wifi',15)+' Public'} · ${esc(s.netId||netId)} · Code below</div>
+   <div class="netBadge">${s.visibility==='private'?I('lock',15)+' Private Server':I('wifi',15)+' Public Server'} · Share code below</div>
    <button class="roomCode" id="copyCode">${s.code.slice(0,4)} ${s.code.slice(4)}</button>
    <div class="shareRow"><button id="copyInvite" class="panel">Copy invite</button><button class="panel" id="copyNumber">Copy code</button></div>
    <div class="roster">${rosterHtml}</div>
@@ -3119,7 +3138,6 @@ export function duelMenu(p,hooks,input=''){
  }
 
  menu();preview();
- fetchNetworkInfo().then(info=>{if(!closed&&info?.netId&&!netId){netId=info.netId;if(!client?.state&&!match)menu()}});
  ensureClient().connect().then(()=>{
   if(!closed){
    ensureClient().listPublicRooms().catch(()=>{});
@@ -3277,6 +3295,7 @@ class DuelBattle extends Battle{
   }
   if(!old?.start&&state.start>0){
    this.pairing=!this.tracker?.targets.size;
+   if(!old)this.hooks.toast('Match in progress! Pair a friend’s shirt and tap Combat.',2600);
   }
   this.s.health=me.hp;
   this.lastStripKey='';
@@ -3389,7 +3408,7 @@ class DuelBattle extends Battle{
 
 </script>
 <script type="text/plain" data-module="main.js">import {duelMenu} from './duel.js';
-import {APP_VERSION,checkFirebaseConfigured,checkServerVersion,prepareLogin,guestLogin,googleLogin,logout,watchFirebaseVersion,syncNetworkPresence,syncUserProfile,fetchNetworkInfo} from './rooms.js';
+import {APP_VERSION,checkFirebaseConfigured,checkServerVersion,prepareLogin,guestLogin,googleLogin,logout,watchFirebaseVersion,syncUserProfile} from './rooms.js';
 let duel,playerType='',deferredInstall=null,swReg=null,updateRequired=false;
 import {GUNS,CATEGORIES,FILTERS,SKINS,SLOTS,starter,buildStats,newPlayer,LEVEL,format,MODES,missions,cost} from './catalog.js';
 import {I} from './icons.js';
@@ -3609,12 +3628,12 @@ function settings(){
  ${playerType==='Guest'?`<button class="row" data-do="linkgoogle">Sign in with Google <b>Upgrade</b></button>`:''}
  <button class="row" data-do="logout">Switch Account <b>${playerType}</b></button>
  <button class="row" data-do="help">How to play ${I('help')}</button>
- <p>Strikebeam AR v${APP_VERSION}. Live rooms connect up to 10 nearby players on the same Wi-Fi network. Video and shirt colors never leave your phone.</p>`,'settings');
+ <p>Strikebeam AR v${APP_VERSION}. Live servers connect up to 10 players in Public or Private rooms. Video and shirt colors never leave your phone.</p>`,'settings');
  $('callsign').onchange=e=>{P.callsign=e.target.value.trim()||'Ranger';persist();syncUserProfile(P.callsign,playerType==='Google'?'google':'guest');if(page==='career')career()};
  $('sensitivity').oninput=e=>{o.speed=Number(e.target.value);persist()};
 }
 function help(){
- popup('How to play',`<div class="guide"><h3>${I('team')} Live Shooting (10 Players)</h3><p>Connect up to 10 friends to the same Wi-Fi or hotspot. Open Live Shoot, create a Public or Private room (or join a public room on your Wi-Fi), select each friend’s pill, aim at their shirt, and tap Pair!</p>
+ popup('How to play',`<div class="guide"><h3>${I('team')} Live Shooting (10 Players)</h3><p>Open Live Shoot to join a Public server, create a Public or Private server, or join with an 8-character room code. Select each friend’s pill, aim at their shirt, and tap Pair!</p>
  <h3>${I('drone')} Solo Training</h3><p>Practice recoil, optics, and target tracking in Solo Training waves. Use EMP pulses, +25 HP pills, and +40 HP injectors to survive.</p>
  <h3>${I('camera')} Mobile & PWA</h3><p>Tap Install App for full-screen mobile controls and fast launches. Camera video stays strictly on your device.</p></div><button class="primary" data-do="settings">Settings</button>`,'help');
 }
@@ -3731,7 +3750,6 @@ function enter(user){
  $('loginScreen').hidden=true;$('lobby').hidden=false;go('home');
  if(user&&!user.localOnly){
   syncUserProfile(P.callsign,isGoogle?'google':'guest');
-  fetchNetworkInfo().then(info=>{if(info?.netId)syncNetworkPresence(info.netId)}).catch(()=>{});
  }
  if(inviteCode){const code=inviteCode;inviteCode=null;history.replaceState(null,'',location.pathname+location.search);friends(code)}
 }
