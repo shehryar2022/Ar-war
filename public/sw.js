@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'strikebeam-v3.0.0';
+const CACHE_VERSION = 'strikebeam-v3.0.1';
 const SHELL_ASSETS = [
   '/',
   '/manifest.webmanifest',

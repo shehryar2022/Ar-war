@@ -5,7 +5,7 @@ export const slots=Array.from({length:10},(_,i)=>'p'+i);
 export const people=s=>slots.filter(k=>s[k]?.uid&&s[k].uid!=='-');
 export const alive=s=>people(s).filter(k=>s[k].hp>0);
 export const seat=(s,uid)=>people(s).find(k=>s[k].uid===uid);
-export const VERSION='3.0.0';
+export const VERSION='3.0.1';
 export const weapons=[30,1640,28,2050,36,1850,32,1400,27,1680,32,1920,38,1350,44,1580,48,1880,32,1100,30,1520,39,1650,8,2000,6,1800,12,2450,8,2350,10,2180,5,1720,6,2200,14,2050,5,2850,9,2170,21,1750,7,2470,17,1020,6,1670,24,1280,12,1260,5,1590,15,1100,75,3340,120,3840,10,2680,80,3440,100,3690,14,2920];
 const gunOK=g=>Number.isInteger(g)&&g>=0&&g<36;
 const clean=(v,n)=>String(v||'').replace(/[^a-zA-Z0-9 _-]/g,'').trim().slice(0,n)||'Ranger';
