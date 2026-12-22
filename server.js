@@ -262,7 +262,8 @@ app.use(express.static(publicDir, {
 }));
 
 app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, version: APP_VERSION });
+  res.setHeader('Cache-Control', 'no-store, max-age=0');
+  res.json({ ok: true, version: APP_VERSION, ws: true });
 });
 
 app.get('/api/version', (_req, res) => {
