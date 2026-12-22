@@ -335,6 +335,11 @@ button:disabled{filter:saturate(.37);opacity:.54;cursor:default;pointer-events:n
 @media(orientation:portrait) and (max-height:720px){.home .cycle,.home .dragHint{top:52%}.home #stand{top:19%;height:31%}.friends{height:36px}}
 @media(orientation:portrait) and (max-height:625px){.home .cycle,.home .dragHint{top:49%}.home #stand{top:20%;height:26%}.home .identity,.home .stats{top:2%}.home h1{font-size:30px}.arToggle,.custom,.friends{height:35px}.friends{bottom:calc(var(--foot) + 35px + 3.4vh)}}
 
+#hud #duelAuto{width:auto;min-width:58px;padding:0 9px;border-radius:8px;font:16px Head;background:#081429ce;color:white}
+#hud #duelAuto[aria-pressed=true]{background:#52ffcb;color:#061923}
+.hitNumber{position:absolute;top:42%;left:56%;color:white;font:italic 900 30px Head;text-shadow:1px 2px 3px black;pointer-events:none;animation:hitFloat .58s ease-out forwards}
+@keyframes hitFloat{to{transform:translate(8px,-30px);opacity:0}}
+@media(max-width:740px){.duelActive #pts{display:none}}
 </style>
 </head><body>
 <main id="app">
@@ -2047,7 +2052,7 @@ export async function detector(){
  const wasm=await FilesetResolver.forVisionTasks(modelRoot+'/wasm');
  return PoseLandmarker.createFromOptions(wasm,{
   baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task'},
-  runningMode:'VIDEO',numPoses:2,minPoseDetectionConfidence:.6,minPosePresenceConfidence:.6,minTrackingConfidence:.65
+  outputSegmentationMasks:true,runningMode:'VIDEO',numPoses:2,minPoseDetectionConfidence:.6,minPosePresenceConfidence:.6,minTrackingConfidence:.65
  });
 }
 export function crop(vw,vh,w,h,zoom=1){
@@ -2081,6 +2086,20 @@ export function matches(a,b,tag){
  if(!a||!b||tag&&(!vivid(a)||!vivid(b)))return false;
  return Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2],(a[3]-b[3])*.68)<(tag?.195:.254);
 }
+// Require a visible foreground patch at the reticle even when pose landmarks
+// are estimated behind an obstacle. Read the mask inside the MediaPipe callback.
+export function visibleCenter(mask){
+ if(!mask)return false;
+ const {width:w,height:h}=mask,px=mask.getAsFloat32Array();
+ const x=Math.floor(w/2),y=Math.floor(h/2);
+ if(!(px[y*w+x]>=.75))return false;
+ let n=0;
+ for(let j=-1;j<=1;j++)for(let i=-1;i<=1;i++)if(px[(y+j*2)*w+x+i*2]>=.65)n++;
+ return n>=7;
+}
+export function autoReady(tracker,now){
+ return !!(tracker?.color&&!tracker.tag&&tracker.valid(now)&&tracker.count>=3);
+}
 export class Tracker{
  constructor(video){
   this.video=video;this.ctx=document.createElement('canvas').getContext('2d',{willReadFrequently:true});this.last=-1;this.at=-Infinity;this.count=0;this.status='Loading body tracking…';this.frameTime=-1;
@@ -2105,11 +2124,17 @@ export class Tracker{
   let rect=null;
   try{
    ctx.drawImage(v,...crop(v.videoWidth,v.videoHeight,w,h,zoom),0,0,W,H);
-   rect=this.tag?{x:.5,y:.5,w:.135*Math.min(1,h/w),h:.135*Math.min(1,w/h)}:chest(this.model.detectForVideo(ctx.canvas,now).landmarks);
+   if(this.tag)rect={x:.5,y:.5,w:.135*Math.min(1,h/w),h:.135*Math.min(1,w/h)};
+   else this.model.detectForVideo(ctx.canvas,now,result=>{
+    rect=chest(result.landmarks);
+    if(onTarget(rect)&&!visibleCenter(result.segmentationMasks?.[0]))rect=null;
+   });
    this.current=rect?sample(ctx,rect):null;
   }catch{this.current=null;rect=null}
+  if(now-this.at>=210)this.count=0;
   this.rect=rect;this.at=now;
-  const yes=onTarget(rect)&&!!this.current&&(this.color?matches(this.color,this.current,this.tag):!this.tag||vivid(this.current));
+  const center=rect&&!this.tag&&this.color?sample(ctx,{x:.5,y:.5,w:Math.min(.055,rect.w*.6),h:Math.min(.08,rect.h*.6)}):null;
+  const yes=onTarget(rect)&&!!this.current&&(this.color?matches(this.color,this.current,this.tag)&&(this.tag||matches(this.color,center,false)):!this.tag||vivid(this.current));
   this.count=yes?this.count+1:0;
   this.status=this.color?(this.count>=2?'Locked':this.tag?'Find opponent tag':'Center opponent’s shirt'):(this.count>=2?'Ready to pair':this.tag?'Center a vivid color tag':'Center one friend’s shirt');
  }
@@ -2121,7 +2146,7 @@ export class Tracker{
 </script>
 <script type="text/plain" data-module="duel.js">import {Battle,audio} from './battle.js';
 import {Room,roomError,interval} from './rooms.js';
-import {Tracker} from './vision.js';
+import {Tracker,autoReady} from './vision.js';
 import {I} from './icons.js';
 
 const $=id=>document.getElementById(id);
@@ -2157,7 +2182,7 @@ export function duelMenu(p,hooks,input=''){
   popup('Duel room',`<div class="duelIntro"><small>SHARE THIS CODE</small><button class="roomCode" id="copyCode">${room.code.slice(0,4)} ${room.code.slice(4)}</button>
   <div class="shareRow"><button id="copyInvite" class="panel">Copy invite</button><button class="panel" id="copyNumber">Copy code</button></div>
   <div class="pairList"><b>You</b><span>${both?'Friend connected':'Waiting for friend…'}</span></div>
-  <p id="duelHint">${both?'Both players must start their cameras and pair with each other.':'Send the invite link or code to one friend. Keep this screen open.'}</p>
+  <p id="duelHint">${both?'Pair each other’s shirt. Auto fires while your aim stays on your friend. Tap Auto to switch to manual.':'Send the invite link or code to one friend. Keep this screen open.'}</p>
   <button id="openCam" class="primary" ${both?'':'disabled'}>${I('camera')} Open camera</button><div id="roomMsg" role="status"></div></div>`,'duel');
   if(both)document.querySelector('.pairList span').textContent=opponent.name+(opponent.ready?' · Ready':' · Joined');
   const copy=async share=>{
@@ -2203,7 +2228,12 @@ class DuelBattle extends Battle{
   super.start();$('match').classList.add('duelActive');
   document.querySelector('#hud .leftPad').insertAdjacentHTML('beforeend',medicines());
   $('pauser').title='Leave duel';$('pauser').innerHTML=I('close');
-  $('recenter').hidden=true;
+  this.auto=true;
+  const toggle=$('recenter');
+  toggle.id='duelAuto';toggle.title='Toggle automatic fire';toggle.setAttribute('aria-label',toggle.title);
+  const refresh=()=>{toggle.textContent=this.auto?'AUTO':'MANUAL';toggle.setAttribute('aria-pressed',String(this.auto))};
+  refresh();
+  this.listen(toggle,'click',()=>{this.auto=!this.auto;this.s.burst=0;refresh()});
   $('hud').insertAdjacentHTML('beforeend',`<div id="pairTools"><button id="pair" class="primary" disabled>Pair shirt</button><button id="tag" class="panel">Use color tag</button></div><div id="lockLabel"></div>`);
   this.listen($('pair'),'click',async()=>{
    if(!this.tracker?.pair()){this.hooks.toast('Hold the reticle on your friend’s shirt.');return}
@@ -2212,7 +2242,7 @@ class DuelBattle extends Battle{
   });
   this.listen($('tag'),'click',()=>{
    if(!this.tracker)return;
-   this.tracker.useTag();$('tag').hidden=true;this.hooks.toast('Match a unique bright patch. Similar colors can also register.',4000)
+   this.auto=false;refresh();toggle.disabled=true;this.tracker.useTag();$('tag').hidden=true;this.hooks.toast('Match a unique bright patch. Similar colors can also register.',4000)
   });
  }
  async openCamera(){
@@ -2261,7 +2291,8 @@ class DuelBattle extends Battle{
   if(this.dead)return;
   if(old&&me.hp<old['p'+i].hp){this.s.red=.36;this.event('damage',null)}
   if(old&&me.hp>old['p'+i].hp)this.message('+'+(me.hp-old['p'+i].hp)+' HP',.8);
-  if(old&&peer.hp<old['p'+(1-i)].hp){this.s.mark=.18;if(this.p.options.sound)audio.play('hit',this.s.stats);this.message('Hit  −'+(old['p'+(1-i)].hp-peer.hp),.37)}
+  if(old&&peer.hp<old['p'+(1-i)].hp){this.s.mark=.18;if(this.p.options.sound)audio.play('hit',this.s.stats);this.message('Hit  −'+(old['p'+(1-i)].hp-peer.hp),.37);
+   const flash=document.createElement('strong');flash.className='hitNumber';flash.textContent='−'+(old['p'+(1-i)].hp-peer.hp);$('hud').append(flash);setTimeout(()=>flash.remove(),600)}
   this.s.health=me.hp;
  }
  event(k,d){
@@ -2279,6 +2310,10 @@ class DuelBattle extends Battle{
   if(this.tracker&&this.ready&&!document.hidden){
    this.tracker.scan(performance.now(),this.s.w,this.s.h,this.s.F/this.s.baseF);
   }
+  const t=performance.now();
+  const lock=this.canFire&&this.room.fb.connected&&!document.hidden&&$('overlay').hidden&&$('waiting').hidden&&autoReady(this.tracker,t);
+  if(!lock&&!this.held.size&&!this.keys.has('Space'))this.s.burst=0;
+  if(lock&&this.auto&&!this.room.sending&&t-this.lastHitAt>=interval[this.s.gun.cat])this.s.fire();
   super.loop(now);
  }
  hud(){
@@ -2293,7 +2328,7 @@ class DuelBattle extends Battle{
   $('pairTools').hidden=me.ready;$('pair').disabled=!valid;
   text('pair',tracker?.tag?'Pair tag':'Pair shirt');
   $('lockLabel').classList.toggle('lockOK',!!valid);
-  text('lockLabel',!online?'Connection paused':!live&&me.ready?'Paired · keep camera on':tracker?.status||'Starting');
+  text('lockLabel',!online?'Connection paused':!live&&me.ready?'Paired · keep camera on':live&&valid&&this.auto?'AUTO · ON TARGET':tracker?.status||'Starting');
   $('scope').classList.toggle('engaged',this.s.aim);
   $('fire').classList.toggle('engaged',this.canFire&&valid);
   $('fire').disabled=!this.canFire;

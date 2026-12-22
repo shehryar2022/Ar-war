@@ -16,11 +16,11 @@ Import this repository into Vercel as a static project (Other). Use the reposito
 
 1. Choose a weapon, then select **Friend Duel → Create room**. Share the invite or eight-character code privately. On the other phone use **Friend Duel → Join**.
 2. On both phones tap **Open camera** and grant camera access. Play in a clear space with one consenting friend and no bystanders. Wear different, solid-color tops. Center the reticle on the other shirt with shoulders and waist visible. Each player taps **Pair shirt**. Hold still for the countdown.
-3. Fire when the reticle locks. The pill restores up to 25 HP and the injector up to 40 HP. Each is single-use with a shared six-second cooldown. At zero HP the other player wins. Leaving during play forfeits the match. A lost connection can cause a forfeit after about 25 seconds.
+3. AUTO fires after three consecutive aim matches on a visible shirt. Tap AUTO to switch to manual fire. Color tag mode requires manual fire. The pill restores up to 25 HP and the injector up to 40 HP. Each is single-use with a shared six-second cooldown. At zero HP the other player wins. Leaving during play forfeits the match. A lost connection can cause a forfeit after about 25 seconds.
 
 ## Limits and privacy
 
-- Friends mode loads Firebase and MediaPipe online. Camera processing stays on the device. The normal detector checks one pose and shirt color. **Use color tag** is an optional color-only fallback for a distinctive bright patch. Similar colors, occlusion or changes in lighting can cause false or missed hits. Neither method verifies identity.
+- Friends mode loads Firebase and MediaPipe online. Camera processing stays on the device. The normal detector checks one pose, foreground at the reticle and shirt color. **Use color tag** is an optional color-only fallback for a distinctive bright patch. Similar colors, occlusion or changes in lighting can cause false or missed hits. Neither method verifies identity.
 - Firebase stores room codes, anonymous IDs, player aliases, weapon IDs, timestamps and match state under `strikebeamV1/rooms`. Rooms stop accepting gameplay after 30 minutes. Records remain until the project owner removes them. Schedule cleanup of expired records before large-scale use.
 - Designed for trusted friends. The client reports visibility. Database rules constrain game actions but cannot prove a real camera hit. Duel damage and hit intervals are balanced by weapon class.
 - Smoke-test on two phones after configuring Firebase. Check that an empty frame causes no damage, healing synchronizes, and both screens agree on the winner.
