@@ -1,0 +1,41 @@
+import {initializeTestEnvironment,assertFails,assertSucceeds} from '@firebase/rules-unit-testing';
+import {readFileSync} from 'node:fs';
+import {change} from '../game.js';
+import assert from 'node:assert/strict';
+const env=await initializeTestEnvironment({projectId:'demo-strikebeam',database:{host:'127.0.0.1',port:9022,rules:readFileSync('firebase/database.rules.json','utf8')}});
+try{
+ const ids=Array.from({length:11},(_,i)=>'player'+i),db=ids.map(id=>env.authenticatedContext(id).database());
+ const path='strikebeamV3/rooms/ABCDE234',ref=i=>db[i].ref(path);
+ const put=async(i,s,ok=true)=>{await (ok?assertSucceeds:assertFails)(ref(i).set(s))};
+ let s;
+ const step=async(i,op,x={})=>{
+  const next=change(s,ids[i],{gun:18,callsign:'Tester'},op,Date.now(),x);
+  assert(next,op);
+  console.log('Validating',i,op);await put(i,next);s=next;
+ };
+ console.log("connected");await env.clearDatabase();console.log("cleared");
+ await assertFails(env.unauthenticatedContext().database().ref(path).once('value'));
+ await step(0,'create',{size:5,cap:10,visibility:'public'});
+ const ad={count:1,cap:10,size:5,title:s.title,hostName:s.p0.name,seen:s.p0.seen};
+ await assertSucceeds(db[0].ref('strikebeamV3/public/ABCDE234').set(ad));
+ await assertFails(db[1].ref('strikebeamV3/public/ABCDE234').set(ad));
+ await assertSucceeds(db[1].ref('strikebeamV3/public').orderByChild('seen').limitToLast(50).once('value'));
+ await put(0,{...s,action:'start',start:Date.now()+4000,rev:2},false);
+ for(let i=1;i<10;i++)await step(i,'join');
+ await assertFails(ref(10).once('value'));
+ for(let i=0;i<10;i++)await step(i,'ready',{ready:true});
+ const begin=change(s,ids[0],{},'start',Date.now());
+ await put(1,begin,false);await step(0,'start');
+ const bad=change(s,ids[0],{},'ping',Date.now());
+ for(const patch of [{size:0},{cap:9},{p1:{...s.p1,hp:0}},{p0:{...bad.p0,ammo:99}},{p0:{...bad.p0,uid:'fake'}},{p4:{...s.p4,team:'B'}}])await put(0,{...bad,...patch},false);
+ await new Promise(r=>setTimeout(r,4050));
+ const x={shotId:1,lockAge:30,aim:{x:.5,y:.5,w:.3,h:.3,conf:.95},targetUid:ids[1]};
+ const hit=change(s,ids[0],{},'hit',Date.now(),x);
+ await put(0,{...hit,target:'p2',p1:s.p1,p2:{...s.p2,hp:56}},false);
+ await put(0,{...hit,p1:{...hit.p1,hp:1}},false);
+ await step(0,'hit',x);
+ await put(0,{...hit,rev:s.rev+1},false);
+ await step(1,'pill');await step(0,'reload');
+ await step(1,'leave');await step(0,'ping');
+ console.log('PASS authenticated RTDB and rejected writes');
+}finally{await env.cleanup()}

@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'strikebeam-v2.0.1';
+const CACHE_VERSION = 'strikebeam-v3.0.0';
 const SHELL_ASSETS = [
   '/',
   '/manifest.webmanifest',
@@ -20,7 +20,7 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE_VERSION).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k.startsWith('strikebeam-') && k !== CACHE_VERSION).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
@@ -54,7 +54,7 @@ self.addEventListener('fetch', (event) => {
           return res;
         })
         .catch(() =>
-          caches.match('/')
+          caches.open(CACHE_VERSION).then(c=>c.match('/'))
             .then((hit) => hit || caches.match(req))
             .then((hit) => hit || new Response(
               '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Strikebeam AR — Offline</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#06121e;color:#e6f4f8;font-family:system-ui,sans-serif;text-align:center;padding:24px}button{margin-top:16px;padding:12px 20px;border:0;border-radius:10px;background:#51ffc1;color:#06121e;font-weight:700;cursor:pointer}</style></head><body><div><h1>Offline</h1><p>Strikebeam AR needs a connection to finish loading. Reconnect and try again.</p><button onclick="location.reload()">Retry</button></div></body></html>',

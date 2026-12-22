@@ -19,6 +19,15 @@ for (const file of filesToCheck) {
   execFileSync(process.execPath, ['--check', file], { stdio: 'inherit' });
 }
 
+const source=fs.readFileSync(path.join(root,'index.html'),'utf8');
+if(!source.includes(fs.readFileSync(path.join(root,'game.js'),'utf8')))throw Error('Embedded game logic does not match game.js');
+for(const match of source.matchAll(/data-module="([^"]+)">([\s\S]*?)<\/script>/g)){
+  execFileSync(process.execPath,['--input-type=module','--check'],{input:match[2]});
+}
+for(const item of JSON.parse(fs.readFileSync(path.join(publicDir,'manifest.webmanifest'),'utf8')).icons){
+  if(!fs.existsSync(path.join(publicDir,item.src)))throw Error('Missing PWA icon '+item.src);
+}
+execFileSync(process.execPath,['--check',path.join(publicDir,'sw.js')]);
 fs.rmSync(distDir, { recursive: true, force: true });
 fs.mkdirSync(distDir, { recursive: true });
 

@@ -2,7 +2,7 @@
   "id": "/",
   "name": "Strikebeam AR",
   "short_name": "Strikebeam",
-  "description": "Live AR camera shooter with friends on the same network, 10-player public & private rooms, solo drone training, and customizable weapons.",
+  "description": "Live AR camera shooter with nearby friends in Solo FFA and 1v1 to 5v5 teams, 10-player public & private rooms, solo drone training, and customizable weapons.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

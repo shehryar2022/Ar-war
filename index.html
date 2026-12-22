@@ -5,9 +5,9 @@
 <meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Strikebeam">
 <title>Strikebeam AR</title>
-<meta name="description" content="Live AR camera shooting with up to 10 friends on the same network, public and private rooms, solo drone training, and customizable weapons.">
+<meta name="description" content="Live AR camera shooting with up to 10 friends in the same space, public and private rooms, solo drone training, and customizable weapons.">
 <meta property="og:title" content="Strikebeam AR">
-<meta property="og:description" content="Live AR camera shooting with up to 10 friends on the same network, public and private rooms, solo drone training, and customizable weapons.">
+<meta property="og:description" content="Live AR camera shooting with up to 10 friends in the same space, public and private rooms, solo drone training, and customizable weapons.">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png">
 <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
@@ -511,6 +511,45 @@ button:disabled{filter:saturate(.37);opacity:.54;cursor:default;pointer-events:n
  #hud .joy{width:calc(var(--btn-sz)*1.48);height:calc(var(--btn-sz)*1.48)}
  #hud .medicines{left:auto;bottom:auto}
  #hud .ammo{bottom:var(--safe-b)}
+}
+.formats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.formats button,.capLine select,#cameraSide{color:#e5f4ff;background:#102b42;border:1px solid #507390;border-radius:6px;min-height:44px}
+.formats button{flex-direction:column;padding:7px 2px;gap:3px;font-size:19px}
+.formats small{font:11px/1.22 Inter;color:inherit;letter-spacing:0}
+.formats button[aria-pressed=true]{color:#ffdb6b;background:#423518;border-color:var(--gold)}
+.capLine{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.capLine select{min-width:74px;text-align:center;font-size:17px}
+.teamGrid{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.squad{padding:6px;background:#071625;border-radius:5px;min-width:0}
+.teamA{color:#68e1ff}.teamB{color:#ffb181}
+.squad .rosterItem{padding:5px 2px;flex-wrap:wrap;gap:3px}.squad .rLeft{min-width:0;gap:4px}.squad .rName{white-space:normal;overflow-wrap:anywhere}
+.squad .rGun{color:#ace}.squad .rTag{font-size:11px}
+#cameraSide{position:absolute;left:max(3vw,env(safe-area-inset-left));top:calc(4vh + 52px);padding:0 12px;font-size:16px;z-index:9}
+#hud #targetStrip{touch-action:pan-x;overscroll-behavior:contain;max-width:88vw}
+#hud .targetChip{min-height:40px;flex:none}
+#hud .rightTopRow{bottom:calc(var(--safe-b) + var(--btn-sz)*2.3 + 14px)}
+.duelActive #hud .joy,.duelActive #pts{display:none}
+.duelActive #hud:has(#pairTools:not([hidden])) .rightTopRow{display:none}
+.duelActive #hud #pairTools{max-width:92vw;gap:6px;flex-direction:row;flex-wrap:wrap;justify-content:center;width:max-content;bottom:max(6vh,var(--safe-b))}
+#hud #pairTools button{min-height:44px;padding:8px 14px;white-space:normal}
+#hud .matchTitle{pointer-events:none}
+#hud .medicines button,#hud #reload,#hud #swapGun,#hud #focusBtn{min-width:44px;min-height:44px}
+@media(orientation:portrait){
+ #hud .rightTopRow{bottom:calc(var(--safe-b) + 60px + var(--btn-sz)*2.3)}
+ .previewing .modal{max-height:68dvh}
+ #hud .matchTitle{max-width:46vw;padding:6px}
+ #hud #wave{font-size:16px}
+ #hud #count{font-size:13px}
+ #hud #targetStrip{top:calc(var(--safe-t) + 105px)}
+ .duelActive #hud #pairTools{bottom:calc(var(--safe-b) + 14px);width:90vw}
+ #hud #lockLabel{max-width:73vw;white-space:normal}
+}
+@media(orientation:landscape) and (max-height:500px){
+ #hud .rightTopRow{bottom:calc(var(--safe-b) + var(--btn-sz)*2.12 + 14px)}
+ #hud #targetStrip{top:calc(var(--safe-t) + 55px);max-width:76vw}
+ #hud #coach{display:none}
+ .duelActive #hud #lockLabel{top:60%;max-width:45vw}
+ #hud #pairTools button{font-size:15px;padding:7px 11px}
 }
 </style>
 </head><body>
@@ -1475,7 +1514,7 @@ export class Simulation{
    this.reloading=Math.max(0,this.reloading-dt);
    if(!this.reloading){this.ammo=this.stats.mag;this.events('ready')}
   }
-  if(this.next>0){
+  if(!this.multiplayer&&this.next>0){
    this.next-=dt;
    if(this.next<=0)this.waveStart();
   }
@@ -1499,6 +1538,7 @@ export class Simulation{
   // Enforce true weapon fire mode: only automatic weapons repeat while holding trigger.
   const canRepeat=this.fireType==='auto';
   if((canRepeat&&triggerHeld)||triggerJustPressed||this.burst)this.fire(aimPoint?.x,aimPoint?.y);
+  if(this.multiplayer)return;
   if(!this.health)return this.finish(false);
   if(!this.targets.length&&this.next<=0){
    if(this.wave>=5)return this.finish(true);
@@ -1923,7 +1963,7 @@ export class Battle{
   this.listen($('camRecover'),'click',()=>{
    $('camRecover').hidden=true;
    this.lastCamTime=-1;this.camStallAt=0;
-   this.stopCamera();this.openCamera();
+   this.tracker?.close();this.tracker=null;this.stopCamera();this.openCamera();
   });
   this.view=new View($('viewModel'),s.gun,s.kit,this.p.options.quality);
   this.sizing();this.inputs();
@@ -1982,7 +2022,7 @@ export class Battle{
   this.listen(window,'blur',()=>{if(this.dragHud){saveHud(this.hudCfg);this.dragHud=null}});
  }
  launch(){
-  if(this.dead||this.ready)return;
+  if(this.dead)return;if(this.ready){this.camera.hidden=!this.s.live;this.arena.hidden=this.s.live;return}
   this.ready=true;
   $('waiting').hidden=true;
   this.camera.hidden=!this.s.live;this.arena.hidden=this.s.live;
@@ -2062,7 +2102,7 @@ export class Battle{
  sizing(){
   const w=$('match').clientWidth,h=$('match').clientHeight;if(!w||!h)return;
   const quality=this.p.options.quality;
-  const baseR=Math.min(devicePixelRatio||1,quality==='Low'?1:quality==='High'?2:1.45,Math.sqrt(2400000/(w*h)));
+  const baseR=Math.min(devicePixelRatio||1,quality==='Low'?1:quality==='High'?2:quality==='Medium'?1.25:1.45,Math.sqrt(2400000/(w*h)));
   const r=quality==='Low'?baseR:Math.max(.68,baseR*this.drs);
   for(const ctx of [this.world,this.ctx]){ctx.canvas.width=Math.round(w*r);ctx.canvas.height=Math.round(h*r);ctx.setTransform(r,0,0,r,0,0)}
   this.s.size(w,h);this.view?.size(w,h,r);
@@ -2249,7 +2289,7 @@ export class Battle{
    }
   }
   // Camera stall watchdog: surface non-destructive recovery button if video frame stops advancing.
-  if(s.live&&this.camera&&!document.hidden&&!this.room){
+  if(s.live&&this.camera&&!document.hidden){
    if(this.camera.currentTime===this.lastCamTime){
     if(!this.camStallAt)this.camStallAt=now;
     else if(now-this.camStallAt>2800&&$('camRecover'))$('camRecover').hidden=false;
@@ -2387,12 +2427,98 @@ export class Battle{
 }
 
 </script>
-<script type="text/plain" data-module="rooms.js">// Authoritative 10-player public & private rooms over WebSockets (Express) or Firebase Realtime Database (Vercel/static).
-export const APP_VERSION='2.0.0';
-export const damage=[14,11,32,44,19,16],interval=[270,230,730,950,380,330];
+<script type="text/plain" data-module="rooms.js">export const damage=[14,11,32,44,19,16],interval=[270,230,730,950,380,330];
 const letters='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const ROOM_TTL_MS=30*60*1000;
 export const makeCode=()=>Array.from(crypto.getRandomValues(new Uint8Array(8)),n=>letters[n%32]).join('');
+export const slots=Array.from({length:10},(_,i)=>'p'+i);
+export const people=s=>slots.filter(k=>s[k]?.uid&&s[k].uid!=='-');
+export const alive=s=>people(s).filter(k=>s[k].hp>0);
+export const seat=(s,uid)=>people(s).find(k=>s[k].uid===uid);
+export const VERSION='3.0.0';
+export const weapons=[30,1640,28,2050,36,1850,32,1400,27,1680,32,1920,38,1350,44,1580,48,1880,32,1100,30,1520,39,1650,8,2000,6,1800,12,2450,8,2350,10,2180,5,1720,6,2200,14,2050,5,2850,9,2170,21,1750,7,2470,17,1020,6,1670,24,1280,12,1260,5,1590,15,1100,75,3340,120,3840,10,2680,80,3440,100,3690,14,2920];
+const gunOK=g=>Number.isInteger(g)&&g>=0&&g<36;
+const clean=(v,n)=>String(v||'').replace(/[^a-zA-Z0-9 _-]/g,'').trim().slice(0,n)||'Ranger';
+const player=(uid,p,seen)=>({uid,name:clean(p.callsign,14),gun:p.gun,hp:100,pill:1,stim:1,healAt:0,shot:0,seen,ready:false,ammo:weapons[2*p.gun],reload:0,seq:0,by:'-'});
+const empty=()=>player('-',{gun:0},0);
+export const team=(s,k)=>!s.size?null:slots.includes(k)?(+k[1]%2?'B':'A'):null;
+export const side=(s,k)=>s.size?team(s,k):k;
+export const formatMode=size=>size?size+'v'+size:'Solo FFA';
+export function result(s){
+ if(s.start<0)return '__closed__';
+ if(!s.start)return '';
+ const left=new Set(alive(s).map(k=>side(s,k)));
+ return left.size===1?[...left][0]:left.size?'':'__closed__';
+}
+export const enemy=(s,a,b)=>!!(a&&b&&a!==b&&s[a]?.hp&&s[b]?.hp&&s[a].uid!=='-'&&s[b].uid!=='-'&&side(s,a)&&side(s,b)&&side(s,a)!==side(s,b));
+export const eligible=(s,t)=>!s.start&&people(s).length>=2&&(!s.size||people(s).length===s.cap)&&people(s).every(k=>s[k].ready&&t-s[k].seen<30000);
+export function validAim(v){
+ return !!v&&[v.x,v.y,v.w,v.h,v.conf].every(Number.isFinite)&&v.conf>=.45&&v.conf<=1&&v.w>=.02&&v.w<=1&&v.h>=.02&&v.h<=1&&Math.abs(v.x-.5)<=v.w/2&&Math.abs(v.y-.5)<=v.h/2;
+}
+export function change(old,uid,p,op,t,x={}){
+ if(!uid||uid==='-'||!Number.isSafeInteger(t))return;
+ if(op==='create'){
+  const {size=0,cap=10}=x;
+  if(old||!gunOK(p.gun)||!Number.isInteger(size)||size<0||size>5||!Number.isInteger(cap)||cap<2||cap>10||size&&cap!==size*2)return;
+  const s={size,cap,title:clean(x.title||p.callsign,24),created:t,public:x.visibility==='public',start:0,rev:1,action:op,actor:'p0',target:'p0'};
+  slots.forEach(k=>s[k]=empty());s.p0=player(uid,p,t);return s;
+ }
+ if(!old||result(old)||t-old.created>1800000)return;
+ const a=seat(old,uid),keys=people(old),s={...old,action:op,rev:old.rev+1,actor:a,target:a};
+ if(op==='join'){
+  if(a||s.start||t-s.p0.seen>30000||!gunOK(p.gun)||keys.length>=s.cap)return;
+  const diff=keys.reduce((n,k)=>n+(team(s,k)==='A'?1:-1),0);
+  const k=slots.slice(0,s.cap).find(k=>s[k].uid==='-'&&(!s.size||!diff||team(s,k)===(diff>0?'B':'A')));
+  if(!k)return;
+  s.actor=s.target=k;s[k]=player(uid,p,t);return s;
+ }
+ if(!a||!old[a].hp)return;
+ const me=s[a]={...old[a]},b=seat(s,x.targetUid);
+ if(op==='leave'||op==='timeout'){
+  const k=op==='leave'?a:b;
+  if(op==='timeout'&&(!k||k===a||!s[k].hp||t-s[k].seen<=30000||t-me.seen>30000))return;
+  s.target=k;
+  if(!s.start){if(k==='p0')s.start=-1;else s[k]=empty()}
+  else s[k]={...old[k],hp:0};
+  return s;
+ }
+ if(t-me.seen>30000)return;
+ if(op==='ping'){me.seen=t;return s}
+ if(op==='start'){if(a!=='p0'||!eligible(s,t))return;s.start=t+4000;return s}
+ if(op==='ready'&&!s.start&&typeof x.ready==='boolean'){me.ready=x.ready;return s}
+ if(op==='gun'&&!s.start&&gunOK(x.gun)){me.gun=x.gun;me.ammo=weapons[2*x.gun];me.ready=false;return s}
+ if(!s.start||t<s.start)return;
+ if(op==='hit'||op==='miss'){
+  const cat=Math.floor(me.gun/6);
+  if(x.shotId!==me.seq+1||me.ammo<1||t<me.reload||t-me.shot<interval[cat])return;
+  if(op==='hit'){
+   if(!enemy(old,a,b)||t-old[b].seen>30000||!(x.lockAge>=0&&x.lockAge<280)||!validAim(x.aim))return;
+   s.target=b;s[b]={...old[b],hp:Math.max(0,old[b].hp-damage[cat])};
+   if(!s[b].hp)s[b].by=a;
+  }
+  me.seq++;me.ammo--;me.shot=t;
+ }else if(op==='reload'){
+  if(t<me.reload||me.ammo>=weapons[me.gun*2])return;
+  me.reload=t+weapons[me.gun*2+1];me.ammo=weapons[me.gun*2];
+ }else if(op==='pill'||op==='stim'){
+  if(me.hp>=100||!me[op]||t-me.healAt<6000)return;
+  me.hp=Math.min(100,me.hp+(op==='pill'?25:40));me[op]=0;me.healAt=t;
+ }else return;
+ return s;
+}
+export function summary(s,code){
+ return {code,title:s.title,hostName:s.p0.name,playerCount:people(s).length,maxPlayers:s.cap,size:s.size,seen:s.p0.seen};
+}
+export function view(s,code){
+ const players=Object.create(null),keys=people(s),win=result(s);
+ for(const k of keys){
+  const pl=s[k];
+  players[pl.uid]={...pl,slot:+k[1],team:team(s,k),alive:pl.hp>0,kills:keys.filter(j=>s[j].by===k).length};
+ }
+ const winner=win==='__closed__'?win:win?alive(s).map(k=>s[k].uid)[0]:'';
+ return {...summary(s,code),hostUid:s.p0.uid,visibility:s.public?'public':'private',start:s.start,rev:s.rev,players,actor:s[s.actor].uid,target:s[s.target].uid,action:s.action,aliveCount:alive(s).length,winnerUid:winner,winningTeam:s.size&&winner?win:'',canStart:eligible(s,Date.now())};
+}
+
+export const APP_VERSION=VERSION;
 const UID_KEY='strikebeam.uid.1';
 const cleanCallsign=raw=>String(raw||'Ranger').replace(/[^a-zA-Z0-9 _-]/g,'').trim().slice(0,14)||'Ranger';
 const cleanTitle=(raw,host)=>{const s=String(raw||'').replace(/[^a-zA-Z0-9 _-]/g,'').trim().slice(0,24);return s||`${host}'s Room`.slice(0,24)};
@@ -2452,6 +2578,7 @@ export async function prepareLogin(){
  }).catch(()=>{identity=null;return null});
  return identity;
 }
+export function isNewer(v){const a=String(v).split('.').map(Number),b=VERSION.split('.').map(Number);for(let i=0;i<3;i++)if(a[i]!==b[i])return a[i]>b[i];return false}
 export function watchFirebaseVersion(onNewVersion){
  if(!loaded?.db||!loaded?.rtdb||typeof onNewVersion!=='function')return;
  try{
@@ -2459,7 +2586,7 @@ export function watchFirebaseVersion(onNewVersion){
   const r=loaded.rtdb.ref(loaded.db,'strikebeamV1/meta/version');
   versionUnsub=loaded.rtdb.onValue(r,snap=>{
    const val=snap.val();
-   if(typeof val==='string'&&val.trim()&&val.trim()!==APP_VERSION){
+   if(typeof val==='string'&&val.trim()&&isNewer(val.trim())){
     onNewVersion({version:val.trim(),mandatory:true,releaseNotes:'A mandatory update is required by the server.'});
    }
   },()=>{});
@@ -2527,7 +2654,7 @@ export async function checkServerVersion(){
 export function roomError(e){
  const msg=String(e?.message||e||'Connection error');
  if(/permission_denied|permission denied/i.test(msg))return 'Room access denied or outdated database rules. Please sign in and retry.';
- if(/full|10\/10/i.test(msg))return 'Room is full (10/10 players).';
+ if(/full|10\/10/i.test(msg))return 'Room full or match already started.';
  if(/offline|network/i.test(msg))return 'Server connection lost. Reconnecting…';
  return msg.slice(0,150);
 }
@@ -2544,8 +2671,7 @@ export class RoomClient{
   if(typeof window!=='undefined')window.addEventListener('online',this.onOnline);
  }
  nextShotId(){
-  this.shotSeq=(this.shotSeq+1)%1000000;
-  return `${this.uid.slice(0,12)}:${Date.now().toString(36)}:${this.shotSeq}`;
+  return (this.state?.players?.[this.uid]?.seq||0)+1;
  }
  reconnectNow(){
   this.connect().then(()=>{
@@ -2563,23 +2689,24 @@ export class RoomClient{
     if(h?.version&&h.version!==APP_VERSION){
      this.hooks.onMandatoryUpdate?.({version:h.version,mandatory:true});
     }
-    if(h?.ws===true)return 'ws';
+    if(this.closed)throw Error('Update required');if(h?.ws===true)return 'ws';
     if(h?.ws===false)return 'rtdb';
    }
   }catch{}
-  return 'ws';
+  return 'rtdb';
  }
  async connect(){
   if(this.closed)return;
-  if(this.connected&&(this.mode==='rtdb'||(this.ws&&this.ws.readyState===1)))return;
+  if(this.netOff||this.connected&&this.ws?.readyState===1)return;
   if(this.connecting)return this.connecting;
   this.connecting=(async()=>{
    const hint=await this.detectTransport();
+   if(this.closed)return;
    if(hint==='rtdb')return this.connectRtdb();
    try{
     return await this.connectWs();
    }catch(err){
-    if(this.closed)throw err;
+    if(this.closed||this.code){if(!this.closed)this.reconnTimer=setTimeout(()=>this.reconnectNow(),3000);throw err}
     return this.connectRtdb();
    }
   })().finally(()=>{this.connecting=null});
@@ -2643,7 +2770,7 @@ export class RoomClient{
    };
    ws.onclose=ev=>{
     const wasMode=this.mode==='ws';
-    if(this.ws===ws)this.ws=null;
+    if(this.ws!==ws)return;this.ws=null;
     if(!wasMode){
      if(!settled){settled=true;clearTimeout(timer);reject(Error('WebSocket unavailable'))}
      return;
@@ -2673,7 +2800,7 @@ export class RoomClient{
     throw Error(e?.message||'Sign in to join Live Shooting rooms.');
    }
   }
-  this.fb=mod;
+  if(this.closed)return;this.fb=mod;
   this.uid=mod.auth.currentUser.uid;
   this.mode='rtdb';
   if(!this.offsetUnsub){
@@ -2687,113 +2814,58 @@ export class RoomClient{
     },()=>{if(!done){done=true;clearTimeout(t);res()}});
    });
   }
-  this.connected=true;
-  this.hooks.onConnection?.(true);
-  this.watchPublicRoomsRtdb();
-  clearInterval(this.pingTimer);
+
+  if(this.closed)return;
+  this.netOff=mod.rtdb.onValue(mod.rtdb.ref(mod.db,'.info/connected'),snap=>{
+   this.connected=snap.val()===true;this.hooks.onConnection?.(this.connected);
+   if(this.connected&&this.code)this.sendAction('ping');
+  });
   this.pingTimer=setInterval(()=>{
-   if(this.closed||this.mode!=='rtdb'||!this.code||!this.state||this.state.winnerUid)return;
-   const me=this.state.players?.[this.uid];
-   if(me&&this.now()-(me.seen||0)>=28000)this.sendActionRtdb('ping');
-  },30000);
+   const s=this.state,me=s?.players[this.uid];
+   if(!me?.alive||this.closed||!this.connected||s.winnerUid||this.pending)return;
+   const t=this.now(),stale=Object.values(s.players).find(pl=>pl.alive&&pl!==me&&t-pl.seen>31500);
+   if(t-me.seen>30000){this.hooks.onError?.('Session expired. Leave the room.');clearInterval(this.pingTimer);return}
+   if(t-me.seen>9000)this.sendAction('ping');
+   else if(stale)this.sendAction('timeout',{targetUid:stale.uid});
+  },1600);
  }
  watchPublicRoomsRtdb(){
-  const mod=this.fb;
-  if(!mod?.db)return;
+  if(this.closed||this.code)return;
+  const {rtdb:d,db}=this.fb;
   this.publicUnsub?.();
-  const q=mod.rtdb.ref(mod.db,'strikebeamV1/publicRooms');
-  this.publicUnsub=mod.rtdb.onValue(q,snap=>{
-   const val=snap.val()||{};
-   const now=this.now(),cutoff=now-ROOM_TTL_MS,staleCut=now-180000;
-   const list=[];
-   for(const r of Object.values(val)){
-    if(!r||!r.code)continue;
-    const expired=this.hasOffset&&((r.created&&r.created<cutoff)||(r.updated&&r.updated<staleCut));
-    if(r.playerCount<=0||expired){
-     if(expired)mod.rtdb.remove(mod.rtdb.ref(mod.db,'strikebeamV1/publicRooms/'+r.code)).catch(()=>{});
-     continue;
-    }
-    list.push(r);
-   }
-   list.sort((a,b)=>(b.updated||0)-(a.updated||0));
-   this.hooks.onPublicRooms?.(list);
-  },err=>{
-   if(!this.code)this.hooks.onError?.(roomError(err));
-  });
+  const q=d.query(d.ref(db,'strikebeamV3/public'),d.orderByChild('seen'),d.startAt(this.now()-30000),d.limitToLast(50));
+  this.publicUnsub=d.onValue(q,snap=>{
+   const rows=Object.entries(snap.val()||{}).filter(([code,v])=>/^[A-Z2-9]{8}$/.test(code)&&this.now()-v.seen<30000).map(([code,v])=>({...v,code,playerCount:v.count,maxPlayers:v.cap}));
+   this.hooks.onPublicRooms?.(rows.reverse());
+  },e=>this.hooks.onError?.(roomError(e)));
  }
- watchRoomRtdb(code){
-  const mod=this.fb;
-  if(!mod?.db||!code)return;
-  this.roomUnsub?.();
-  const roomRef=mod.rtdb.ref(mod.db,'strikebeamV1/rooms/'+code);
-  const pubRef=mod.rtdb.ref(mod.db,'strikebeamV1/publicRooms/'+code);
-  this.roomUnsub=mod.rtdb.onValue(roomRef,snap=>{
-   const prev=this.state;
-   const val=snap.val();
-   if(!val){
-    this.hostOnDisconnect?.cancel().catch(()=>{});this.hostOnDisconnect=null;
-    this.roomOnDisconnect?.cancel().catch(()=>{});this.roomOnDisconnect=null;
-    mod.rtdb.remove(pubRef).catch(()=>{});
-    if(this.code===code&&prev&&!prev.winnerUid){
-     this.state={...prev,winnerUid:'__closed__'};
-     this.hooks.onState?.(this.state,prev);
+ async openRoom(code,config){
+  if(this.closed||this.code)return;
+  const {db,rtdb:d}=this.fb;
+  this.ref=d.ref(db,'strikebeamV3/rooms/'+code);
+  this.board=d.ref(db,'strikebeamV3/public/'+code);
+  const warm=d.onValue(this.ref,()=>{},()=>{});
+  try{
+   const snap=await d.get(this.ref);if(this.closed)return;
+   if(!config&&!snap.exists())throw Error('Room not found.');
+   if(!config&&seat(snap.val(),this.uid))throw Error('Already joined. Use a different account on each phone.');
+   const tx=await d.runTransaction(this.ref,s=>this.closed?undefined:change(s,this.uid,this.p,config?'create':'join',this.now(),config||{}),{applyLocally:false});
+   if(!tx.committed)throw Error('Room unavailable, full or in progress.');
+   this.code=code;this.publicUnsub?.();
+   if(this.closed){this.sendActionRtdb('leave');return}
+   const receive=s=>{
+    if(this.closed||!s||s.rev<=(this.state?.rev||0))return;
+    if(!seat(s,this.uid)){this.connected=false;this.hooks.onError?.('Seat expired. Exit and join again.');return}
+    const old=this.state,next=this.state=view(s,code);
+    if(next.hostUid===this.uid&&s.public&&!old?.start){
+     const publish=s.start?d.remove(this.board):d.set(this.board,{seen:s.p0.seen,count:next.playerCount,title:s.title,hostName:s.p0.name,cap:s.cap,size:s.size});
+     publish.catch(()=>this.hooks.onError?.('Check public list rules. You can still share the code.'));
     }
-    return;
-   }
-   if(val.winnerUid){
-    this.hostOnDisconnect?.cancel().catch(()=>{});this.hostOnDisconnect=null;
-    this.roomOnDisconnect?.cancel().catch(()=>{});this.roomOnDisconnect=null;
-    if(val.visibility==='public')mod.rtdb.remove(pubRef).catch(()=>{});
-   }else if(val.hostUid===this.uid){
-    const count=Object.keys(val.players||{}).length;
-    const soloWaiting=count<=1&&!val.start;
-    if(soloWaiting){
-     if(!this.roomOnDisconnect){
-      try{this.roomOnDisconnect=mod.rtdb.onDisconnect(roomRef);this.roomOnDisconnect.remove().catch(()=>{})}catch{this.roomOnDisconnect=null}
-     }
-     if(val.visibility==='public'&&!this.hostOnDisconnect){
-      try{this.hostOnDisconnect=mod.rtdb.onDisconnect(pubRef);this.hostOnDisconnect.remove().catch(()=>{})}catch{this.hostOnDisconnect=null}
-     }
-    }else{
-     // Do not delete active multi-player room or public listing if the host briefly drops.
-     if(this.roomOnDisconnect){this.roomOnDisconnect.cancel().catch(()=>{});this.roomOnDisconnect=null}
-     if(this.hostOnDisconnect){this.hostOnDisconnect.cancel().catch(()=>{});this.hostOnDisconnect=null}
-    }
-    if(prev&&prev.hostUid!==this.uid&&val.visibility==='public'){
-     this.syncPublicSummary(val).catch(()=>{});
-    }
-   }
-   this.state=val;this.code=val.code||code;
-   this.hooks.onState?.(this.state,prev);
-  },err=>{
-   this.hooks.onError?.(roomError(err));
-  });
- }
- async syncPublicSummary(room){
-  const mod=this.fb;
-  if(!mod?.db||!room||room.visibility!=='public'||!room.code)return;
-  const pubRef=mod.rtdb.ref(mod.db,'strikebeamV1/publicRooms/'+room.code);
-  const players=Object.values(room.players||{});
-  if(room.winnerUid||players.length===0){
-   this.hostOnDisconnect?.cancel().catch(()=>{});
-   this.hostOnDisconnect=null;
-   await mod.rtdb.remove(pubRef).catch(()=>{});
-   return;
-  }
-  if(room.hostUid!==this.uid&&room.players?.[room.hostUid])return;
-  await mod.rtdb.set(pubRef,{
-   code:room.code,
-   title:room.title||cleanTitle('',room.players?.[room.hostUid]?.name||'Host'),
-   visibility:'public',
-   hostUid:room.hostUid,
-   hostName:cleanCallsign(room.players?.[room.hostUid]?.name||'Host'),
-   playerCount:players.length,
-   aliveCount:players.filter(p=>p.alive).length,
-   maxPlayers:10,
-   started:!!(room.start>0),
-   created:room.created||this.now(),
-   updated:mod.rtdb.serverTimestamp()
-  }).catch(()=>{});
+    this.hooks.onState?.(next,old);
+   };
+   receive(tx.snapshot.val());
+   if(!this.closed)this.roomUnsub=d.onValue(this.ref,x=>receive(x.val()),e=>this.hooks.onError?.(roomError(e)));
+  }finally{warm()}
  }
  sendRaw(obj){
   if(this.ws&&this.ws.readyState===1){this.ws.send(JSON.stringify(obj));return true}
@@ -2807,365 +2879,57 @@ export class RoomClient{
   }
   this.sendRaw({type:'rooms:list'});
  }
- async createRoom({title='',visibility='public'}={}){
+ async createRoom({title='',visibility='public',size=0,cap=10}={}){
   await this.connect();
-  if(this.mode==='rtdb')return this.createRoomRtdb({title,visibility});
+  if(this.mode==='rtdb')return this.openRoom(makeCode(),{title,visibility,size,cap});
   return new Promise((resolve,reject)=>{
    this.joinResolve=resolve;this.joinReject=reject;
-   this.sendRaw({type:'room:create',uid:this.uid,sessionToken:this.sessionToken,callsign:this.p.callsign,gun:this.p.gun,title,visibility,clientVersion:APP_VERSION});
+   this.sendRaw({type:'room:create',uid:this.uid,sessionToken:this.sessionToken,callsign:this.p.callsign,gun:this.p.gun,title,visibility,size,cap,clientVersion:APP_VERSION});
    setTimeout(()=>{if(this.joinReject===reject){this.joinResolve=this.joinReject=null;reject(Error('Create room timed out.'))}},9000);
   });
- }
- async createRoomRtdb({title='',visibility='public'}={}){
-  const mod=this.fb;
-  if(this.code){
-   await this.sendActionRtdb('leave').catch(()=>{});
-   this.roomUnsub?.();this.roomUnsub=null;this.code='';this.state=null;
-  }
-  const vis=visibility==='private'?'private':'public';
-  const name=cleanCallsign(this.p.callsign);
-  const gun=cleanGun(this.p.gun);
-  const cleanRoomTitle=cleanTitle(title,name);
-  for(let attempt=0;attempt<3;attempt++){
-   const code=makeCode();
-   const roomRef=mod.rtdb.ref(mod.db,'strikebeamV1/rooms/'+code);
-   const payload={
-    code,
-    title:cleanRoomTitle,
-    visibility:vis,
-    maxPlayers:10,
-    hostUid:this.uid,
-    created:mod.rtdb.serverTimestamp(),
-    updated:mod.rtdb.serverTimestamp(),
-    start:0,
-    rev:1,
-    actor:this.uid,
-    target:'',
-    action:'create',
-    winnerUid:'',
-    playerCount:1,
-    aliveCount:1,
-    players:{
-     [this.uid]:{
-      uid:this.uid,name,gun,slot:0,hp:100,alive:true,kills:0,deaths:0,
-      pill:1,stim:1,healAt:0,shot:0,seen:mod.rtdb.serverTimestamp(),ready:false
-     }
-    }
-   };
-   const res=await mod.rtdb.runTransaction(roomRef,cur=>cur===null?payload:undefined);
-   if(!res.committed)continue;
-   const room=res.snapshot.val();
-   this.state=room;this.code=code;
-   try{this.roomOnDisconnect=mod.rtdb.onDisconnect(roomRef);await this.roomOnDisconnect.remove()}catch{this.roomOnDisconnect=null}
-   if(vis==='public'){
-    const pubRef=mod.rtdb.ref(mod.db,'strikebeamV1/publicRooms/'+code);
-    try{this.hostOnDisconnect=mod.rtdb.onDisconnect(pubRef);await this.hostOnDisconnect.remove()}catch{this.hostOnDisconnect=null}
-   }
-   this.watchRoomRtdb(code);
-   await this.syncPublicSummary(room);
-   this.hooks.onState?.(room,null);
-   return room;
-  }
-  throw Error('Could not create room. Please retry.');
  }
  async joinRoom(code){
   const clean=String(code||'').toUpperCase().replace(/[^A-Z2-9]/g,'');
   if(!/^[A-Z2-9]{8}$/.test(clean))throw Error('Enter all 8 characters of the room code.');
   await this.connect();
-  if(this.mode==='rtdb')return this.joinRoomRtdb(clean);
+  if(this.mode==='rtdb')return this.openRoom(clean);
   return new Promise((resolve,reject)=>{
    this.joinResolve=resolve;this.joinReject=reject;
    this.sendRaw({type:'room:join',code:clean,uid:this.uid,sessionToken:this.sessionToken,callsign:this.p.callsign,gun:this.p.gun,clientVersion:APP_VERSION});
    setTimeout(()=>{if(this.joinReject===reject){this.joinResolve=this.joinReject=null;reject(Error('Join room timed out.'))}},9000);
   });
  }
- async joinRoomRtdb(code){
-  const mod=this.fb;
-  if(this.code&&this.code!==code){
-   await this.sendActionRtdb('leave').catch(()=>{});
-   this.roomUnsub?.();this.roomUnsub=null;this.code='';this.state=null;
-  }
-  const roomRef=mod.rtdb.ref(mod.db,'strikebeamV1/rooms/'+code);
-  const pubRef=mod.rtdb.ref(mod.db,'strikebeamV1/publicRooms/'+code);
-  let preUnsub=null;
+
+ sendAction(op,x={}){
+  if(!this.code||this.closed||!this.connected||this.mode==='rtdb'&&this.fb.auth.currentUser?.uid!==this.uid)return false;
+  if(this.mode==='ws')return this.sendRaw({type:'room:action',code:this.code,op,...x});
+  this.sendActionRtdb(op,x);return true;
+ }
+ async sendActionRtdb(op,x={}){
+  const start=performance.now(),ref=this.ref;
+  this.pending=(this.pending||0)+1;
   try{
-   // Keep an active listener so RTDB's local cache is synced before runTransaction runs.
-   const initial=await new Promise((resolve,reject)=>{
-    let settled=false;
-    const t=setTimeout(()=>{if(!settled){settled=true;reject(Error('Room lookup timed out.'))}},7000);
-    preUnsub=mod.rtdb.onValue(roomRef,snap=>{
-     if(!settled){settled=true;clearTimeout(t);resolve(snap.val())}
-    },err=>{
-     if(!settled){settled=true;clearTimeout(t);reject(err)}
-    });
-   });
-   if(!initial||initial.winnerUid||(this.hasOffset&&initial.created&&this.now()-initial.created>ROOM_TTL_MS)){
-    if(!initial||initial.winnerUid||initial.visibility==='public')await mod.rtdb.remove(pubRef).catch(()=>{});
-    throw Error('Room not found or already closed.');
-   }
-   const name=cleanCallsign(this.p.callsign);
-   const gun=cleanGun(this.p.gun);
-   let failReason='';
-   const res=await mod.rtdb.runTransaction(roomRef,cur=>{
-    if(!cur||cur.winnerUid||(this.hasOffset&&cur.created&&this.now()-cur.created>ROOM_TTL_MS)){failReason='Room not found or already closed.';return}
-    const players=cur.players?{...cur.players}:{};
-    if(players[this.uid]){
-     const me={...players[this.uid],name,seen:mod.rtdb.serverTimestamp()};
-     players[this.uid]=me;
-     return {...cur,players,rev:(cur.rev||1)+1,updated:mod.rtdb.serverTimestamp(),actor:this.uid,target:this.uid,action:'ping'};
-    }
-    const count=Object.keys(players).length;
-    if(count>=10){failReason='Room is full (10/10 players).';return}
-    const used=new Set(Object.values(players).map(p=>p.slot));
-    let slot=-1;
-    for(let i=0;i<10;i++){if(!used.has(i)){slot=i;break}}
-    if(slot<0){failReason='Room is full (10/10 players).';return}
-    players[this.uid]={
-     uid:this.uid,name,gun,slot,hp:100,alive:true,kills:0,deaths:0,
-     pill:1,stim:1,healAt:0,shot:0,seen:mod.rtdb.serverTimestamp(),ready:!!(cur.start>0)
-    };
-    const list=Object.values(players);
-    return {
-     ...cur,
-     players,
-     playerCount:list.length,
-     aliveCount:list.filter(p=>p.alive).length,
-     rev:(cur.rev||1)+1,
-     updated:mod.rtdb.serverTimestamp(),
-     actor:this.uid,
-     target:this.uid,
-     action:'join'
-    };
-   });
-   if(!res.committed){
-    if(failReason==='Room not found or already closed.'){
-     await mod.rtdb.remove(pubRef).catch(()=>{});
-    }
-    throw Error(failReason||'Could not join room.');
-   }
-   const room=res.snapshot.val();
-   const prev=this.state;
-   this.state=room;this.code=code;
-   this.watchRoomRtdb(code);
-   await this.syncPublicSummary(room);
-   this.hooks.onState?.(room,prev);
-   return room;
-  }catch(e){
-   const msg=String(e?.message||e||'');
-   if(/permission_denied|permission denied/i.test(msg)){
-    throw Error('Room access denied or Firebase rules need updating.');
-   }
-   throw e;
-  }finally{
-   preUnsub?.();preUnsub=null;
-  }
- }
- sendAction(op,extra={}){
-  if(!this.code)return false;
-  if(this.mode==='rtdb'){
-   if(op==='reload')return true;
-   const rtdbExtra=op==='hit'?{targetUid:extra.targetUid,lockAge:extra.lockAge}:extra;
-   this.sendActionRtdb(op,rtdbExtra).catch(()=>{});
-   return true;
-  }
-  const payload=op==='hit'?{type:'room:action',code:this.code,op,shotId:extra.shotId||this.nextShotId(),...extra}:{type:'room:action',code:this.code,op,...extra};
-  return this.sendRaw(payload);
- }
- async sendActionRtdb(op,extra={}){
-  const mod=this.fb,code=this.code,uid=this.uid;
-  if(!mod?.db||!code||!uid)return;
-  const roomRef=mod.rtdb.ref(mod.db,'strikebeamV1/rooms/'+code);
-  let errMsg='';
-  const res=await mod.rtdb.runTransaction(roomRef,cur=>{
-   if(!cur||!cur.players?.[uid])return;
-   const now=this.now();
-   const players=JSON.parse(JSON.stringify(cur.players));
-   const me=players[uid];
-   const live=cur.start>0&&now>=cur.start;
-
-   if(op==='leave'){
-    if(cur.winnerUid){
-     delete players[uid];
-     const rem=Object.keys(players);
-     if(rem.length===0)return null;
-     return {
-      ...cur,
-      players,
-      playerCount:rem.length,
-      aliveCount:Object.values(players).filter(p=>p.alive).length,
-      rev:(cur.rev||1)+1,
-      updated:mod.rtdb.serverTimestamp(),
-      actor:uid,
-      target:uid,
-      action:'leave'
-     };
-    }
-    if(!cur.start){
-     const keys=Object.keys(players);
-     if(keys.length<=1)return null;
-     delete players[uid];
-     const rem=Object.keys(players);
-     const list=Object.values(players);
-     return {
-      ...cur,
-      hostUid:cur.hostUid===uid?rem[0]:cur.hostUid,
-      players,
-      playerCount:rem.length,
-      aliveCount:list.filter(p=>p.alive).length,
-      rev:(cur.rev||1)+1,
-      updated:mod.rtdb.serverTimestamp(),
-      actor:uid,
-      target:uid,
-      action:'leave'
-     };
-    }
-    const keys=Object.keys(players);
-    if(keys.length<=1)return null;
-    me.alive=false;me.hp=0;me.seen=mod.rtdb.serverTimestamp();
-    const alive=Object.values(players).filter(p=>p.alive);
-    const nextHost=cur.hostUid===uid?(alive[0]?.uid||keys.find(k=>k!==uid)||cur.hostUid):cur.hostUid;
-    return {
-     ...cur,
-     hostUid:nextHost,
-     players,
-     aliveCount:alive.length,
-     winnerUid:alive.length<=1?(alive[0]?.uid||'__closed__'):'',
-     rev:(cur.rev||1)+1,
-     updated:mod.rtdb.serverTimestamp(),
-     actor:uid,
-     target:uid,
-     action:'leave'
-    };
-   }
-
-   if(cur.winnerUid||(this.hasOffset&&cur.created&&now-cur.created>ROOM_TTL_MS))return;
-
-   if(op==='ping'){
-    me.seen=mod.rtdb.serverTimestamp();
-    return {...cur,players,rev:(cur.rev||1)+1,updated:mod.rtdb.serverTimestamp(),actor:uid,target:uid,action:'ping'};
-   }
-   if(op==='gun'&&!cur.start){
-    me.gun=cleanGun(extra.gun);me.seen=mod.rtdb.serverTimestamp();
-    return {...cur,players,rev:(cur.rev||1)+1,updated:mod.rtdb.serverTimestamp(),actor:uid,target:uid,action:'gun'};
-   }
-   if(op==='ready'&&!cur.start){
-    me.ready=Boolean(extra.ready!==undefined?extra.ready:!me.ready);
-    me.seen=mod.rtdb.serverTimestamp();
-    const list=Object.values(players);
-    const allReady=list.length>=2&&list.every(p=>p.ready);
-    return {
-     ...cur,
-     players,
-     start:allReady?Math.round(now+3500):0,
-     rev:(cur.rev||1)+1,
-     updated:mod.rtdb.serverTimestamp(),
-     actor:uid,
-     target:uid,
-     action:'ready'
-    };
-   }
-   if(op==='start'){
-    if(cur.hostUid!==uid||cur.start)return;
-    const list=Object.values(players);
-    if(list.length<2){errMsg='Need at least 2 players in the room to start.';return}
-    me.ready=true;me.seen=mod.rtdb.serverTimestamp();
-    return {
-     ...cur,
-     players,
-     start:Math.round(now+3500),
-     rev:(cur.rev||1)+1,
-     updated:mod.rtdb.serverTimestamp(),
-     actor:uid,
-     target:uid,
-     action:'start'
-    };
-   }
-
-   if(!live||!me.alive||me.hp<=0)return;
-
-   if(op==='hit'){
-    const targetUid=String(extra.targetUid||'');
-    const lockAge=Number(extra.lockAge);
-    const target=players[targetUid];
-    if(!target||targetUid===uid||!target.alive||target.hp<=0)return;
-    if(!Number.isFinite(lockAge)||lockAge<0||lockAge>450)return;
-    const cat=Math.floor((me.gun||0)/6);
-    const minInterval=interval[cat]??270;
-    if(now-(me.shot||0)<minInterval)return;
-    const dmg=damage[cat]??14;
-    me.shot=mod.rtdb.serverTimestamp();
-    me.seen=mod.rtdb.serverTimestamp();
-    target.hp=Math.max(0,(target.hp||0)-dmg);
-    let winnerUid='';
-    if(target.hp===0){
-     target.alive=false;
-     target.deaths=(target.deaths||0)+1;
-     me.kills=(me.kills||0)+1;
-     const alive=Object.values(players).filter(p=>p.alive);
-     if(alive.length<=1)winnerUid=alive[0]?.uid||uid;
-    }
-    const aliveCount=Object.values(players).filter(p=>p.alive).length;
-    return {
-     ...cur,
-     players,
-     aliveCount,
-     winnerUid,
-     rev:(cur.rev||1)+1,
-     updated:mod.rtdb.serverTimestamp(),
-     actor:uid,
-     target:targetUid,
-     action:'hit'
-    };
-   }
-
-   if(op==='pill'||op==='stim'){
-    if(me.hp>=100||!me[op]||now-(me.healAt||0)<6000)return;
-    me.hp=Math.min(100,me.hp+(op==='pill'?25:40));
-    me[op]=0;
-    me.healAt=mod.rtdb.serverTimestamp();
-    me.seen=mod.rtdb.serverTimestamp();
-    return {...cur,players,rev:(cur.rev||1)+1,updated:mod.rtdb.serverTimestamp(),actor:uid,target:uid,action:op};
-   }
-  });
-  if(errMsg){this.hooks.onError?.(errMsg);return}
-  if(res.committed){
-   const val=res.snapshot.val();
-   if(!val||val.winnerUid){
-    this.hostOnDisconnect?.cancel().catch(()=>{});this.hostOnDisconnect=null;
-    this.roomOnDisconnect?.cancel().catch(()=>{});this.roomOnDisconnect=null;
-    await mod.rtdb.remove(mod.rtdb.ref(mod.db,'strikebeamV1/publicRooms/'+code)).catch(()=>{});
-   }else{
-    if(op==='leave'&&val.hostUid!==uid){
-     this.hostOnDisconnect?.cancel().catch(()=>{});this.hostOnDisconnect=null;
-     this.roomOnDisconnect?.cancel().catch(()=>{});this.roomOnDisconnect=null;
-    }
-    if(val.visibility==='public'&&(op==='leave'||op==='ping'||op==='ready'||op==='start')){
-     await this.syncPublicSummary(val);
-    }
-   }
-  }
+   const tx=await this.fb.rtdb.runTransaction(ref,s=>{
+    if(this.closed&&op!=='leave')return;
+    return change(s,this.uid,this.p,op,this.now(),{...x,lockAge:x.lockAge+performance.now()-start});
+   },{applyLocally:false});
+   if(!tx.committed&&!this.closed)this.hooks.onAck?.({type:'shot:reject',op});
+  }catch(e){if(!this.closed){this.hooks.onAck?.({type:'shot:reject',op});this.hooks.onError?.(roomError(e))}}
+  finally{this.pending--}
  }
  close(){
-  if(this.closed)return;
-  this.closed=true;clearInterval(this.pingTimer);clearTimeout(this.reconnTimer);
-  if(typeof window!=='undefined'&&this.onOnline)window.removeEventListener('online',this.onOnline);
-  const code=this.code,st=this.state,fb=this.fb;
+  if(this.closed)return;this.closed=true;
+  clearInterval(this.pingTimer);clearTimeout(this.reconnTimer);
+  if(typeof window!=='undefined')window.removeEventListener('online',this.onOnline);
+  this.publicUnsub?.();this.netOff?.();this.offsetUnsub?.();
   if(this.mode==='rtdb'){
-   this.hostOnDisconnect?.cancel().catch(()=>{});this.hostOnDisconnect=null;
-   this.roomOnDisconnect?.cancel().catch(()=>{});this.roomOnDisconnect=null;
-   if(code){
-    if(fb?.db&&st?.visibility==='public'&&(Object.keys(st.players||{}).length<=1||st.winnerUid)){
-     fb.rtdb.remove(fb.rtdb.ref(fb.db,'strikebeamV1/publicRooms/'+code)).catch(()=>{});
-    }
-    this.sendActionRtdb('leave').catch(()=>{});
-   }
-   this.publicUnsub?.();this.roomUnsub?.();this.offsetUnsub?.();
-   this.publicUnsub=this.roomUnsub=this.offsetUnsub=null;
-  }else if(code){
-   this.sendRaw({type:'room:action',code,op:'leave'});
+   if(this.state?.hostUid===this.uid&&this.state.visibility==='public')this.fb.rtdb.remove(this.board).catch(()=>{});
+   if(this.code&&this.state?.players[this.uid]?.alive&&!this.state?.winnerUid)this.sendActionRtdb('leave').finally(()=>this.roomUnsub?.());
+   else this.roomUnsub?.();
+  }else{
+   if(this.code)this.sendRaw({type:'room:action',code:this.code,op:'leave'});
+   this.ws?.close();
   }
-  try{this.ws?.close()}catch{}
-  this.ws=null;this.code='';this.state=null;this.connected=false;
  }
 }
 </script>
@@ -3187,12 +2951,12 @@ export function crop(vw,vh,w,h,zoom=1){
  return [Math.max(0,(vw-sw)/2),Math.max(0,(vh-sh)/2),sw,sh];
 }
 export function chest(landmarks){
- if(!landmarks?.length)return null;
- let best=null,bestDist=Infinity;
+ if(!Array.isArray(landmarks)||!landmarks.length)return null;
+ let best=null,bestDist=Infinity,centered=0;
  for(let idx=0;idx<landmarks.length;idx++){
-  const pose=landmarks[idx];
+  const pose=landmarks[idx];if(!pose)continue;
   const [a,b,c,d]=[11,12,23,24].map(i=>pose[i]);
-  if([a,b,c,d].some(p=>!p||p.visibility<.58||!Number.isFinite(p.x+p.y)))continue;
+  if([a,b,c,d].some(p=>!p||!Number.isFinite(p.visibility)||p.visibility<.58||!Number.isFinite(p.x+p.y)))continue;
   const span=Math.abs(a.x-b.x),height=(c.y+d.y-a.y-b.y)/2;
   if(span<.038||height<.078||span>.92||height>1.25)continue;
   const x=.34*(a.x+b.x)+.16*(c.x+d.x),y=(a.y+b.y)/2+.32*height;
@@ -3201,6 +2965,7 @@ export function chest(landmarks){
   const conf=Math.min(a.visibility,b.visibility,c.visibility,d.visibility);
   const nose=pose[0];
   const head=!!(nose&&nose.visibility>=.55&&Math.abs(nose.x-.5)<=span*.34&&Math.abs(nose.y-.5)<=height*.26);
+  if(Math.abs(x-.5)<=span*.465&&Math.abs(y-.5)<=height*.34&&++centered>1)return null;
   if(dist<bestDist){bestDist=dist;best={x,y,w:span*.93,h:height*.68,idx,conf:+conf.toFixed(2),head}}
  }
  return best;
@@ -3214,7 +2979,8 @@ function sample(ctx,r){
  const sy=Math.max(0,Math.min(h-H,Math.floor(r.y*h-H/2)));
  const px=ctx.getImageData(sx,sy,W,H).data;
  const samples=[];
- for(let i=0;i<px.length;i+=4){
+ const stride=Math.max(1,Math.ceil(W*H/1024))*4;
+ for(let i=0;i<px.length;i+=stride){
   if(!px[i+3])continue;
   const r0=px[i],g0=px[i+1],b0=px[i+2],l=(r0+g0+b0)/3;
   // Exclude crushed shadows and blown highlights for lighting stability.
@@ -3272,7 +3038,7 @@ export class Tracker{
    this.model=model;this.status='Select a friend & aim at their shirt';
   }catch{if(!this.tag)this.status='Body tracking unavailable. Use Color Tag.'}
  }
- useTag(){this.tag=true;this.model?.close();this.model=null;this.clearLock(false);this.status='Aim at a bright color patch on your friend'}
+ useTag(){this.targets.clear();this.tag=true;this.model?.close();this.model=null;this.clearLock(false);this.status='Aim at a bright color patch on your friend'}
  setTargets(aliveIds){
   for(const uid of this.targets.keys()){
    if(!aliveIds.has(uid))this.targets.delete(uid);
@@ -3287,13 +3053,13 @@ export class Tracker{
   let bestUid='',bestName='',bestScore=Infinity,secondScore=Infinity;
   for(const [uid,entry] of this.targets.entries()){
    if(!matches(entry.color,sampleVec,this.tag))continue;
-   if(!this.tag&&centerVec&&!matches(entry.color,centerVec,false))continue;
+   if(!this.tag&&!matches(entry.color,centerVec,false))continue;
    const d=colorDist(entry.color,sampleVec);
    if(d<bestScore){secondScore=bestScore;bestScore=d;bestUid=uid;bestName=entry.name}
    else if(d<secondScore){secondScore=d}
   }
   // Reject ambiguous matches when two paired players wear similar shirt colors.
-  if(bestUid&&secondScore<Infinity&&secondScore-bestScore<0.055){
+  if(bestUid&&secondScore<Infinity){
    return {uid:'',name:'',ambiguous:true,conf:0};
   }
   const conf=bestUid?Math.max(0,Math.min(1,1-bestScore/maxD)):0;
@@ -3305,13 +3071,13 @@ export class Tracker{
   let rect=null;
   try{
    rect=chest(result.landmarks);
-   if(onTarget(rect)&&masks?.length){
-    const mask=masks[rect.idx]||null;
-    if(mask&&!visibleCenter(mask))rect=null;
+   if(onTarget(rect)){
+    const mask=masks?.[rect.idx];
+    if(!mask||!visibleCenter(mask))rect=null;
    }
   }finally{
    // Always dispose MediaPipe segmentation masks to prevent WASM/GPU memory leaks.
-   if(masks?.length){for(const m of masks)m?.close?.()}
+   // MediaPipe owns masks until the synchronous result callback returns.
   }
   return rect;
  }
@@ -3347,7 +3113,7 @@ export class Tracker{
      cbCalled=true;
      rect=this.handleResult(result);
     });
-    if(!cbCalled&&ret&&typeof ret==='object')rect=this.handleResult(ret);
+    if(!cbCalled&&ret&&typeof ret==='object'){try{rect=this.handleResult(ret)}finally{ret.close?.()}}
    }
    this.current=rect?sample(ctx,rect):null;
   }catch{this.current=null;rect=null}
@@ -3369,7 +3135,7 @@ export class Tracker{
    if(this.targets.size){
     const match=this.findMatch(this.current,center);
     if(match.ambiguous){this.matchedUid='';this.matchedName='';this.ambiguous=true}
-    else if(match.uid){this.matchedUid=match.uid;this.matchedName=match.name;this.matchConf=match.conf;yes=true}
+    else if(match.uid){if(this.matchedUid!==match.uid)this.count=0;this.matchedUid=match.uid;this.matchedName=match.name;this.matchConf=match.conf;yes=true}
     else{this.matchedUid='';this.matchedName=''}
    }else{
     this.matchedUid='';this.matchedName='';
@@ -3407,17 +3173,18 @@ export class Tracker{
  valid(now){return !this.trackingLost&&!this.ambiguous&&this.count>=2&&!!this.matchedUid&&now-this.at<280&&onTarget(this.rect)&&!this.video.paused&&this.video.readyState>=2&&!!this.video.srcObject?.getVideoTracks?.().some(t=>t.enabled&&!t.muted&&t.readyState==='live')}
  pairFor(uid,name){
   if(!uid||!this.canPair(performance.now()))return false;
+  for(const [id,v] of this.targets)if(id!==uid&&matches(v.color,this.current,this.tag)){this.status='Use a different color';return false}
   this.targets.set(uid,{color:this.current.slice(),name});
   this.color=this.current.slice();
   this.count=0;this.ambiguous=false;
   return true;
  }
- close(){this.closed=true;this.model?.close();this.model=null;this.current=this.color=null;this.targets.clear();this.lastRect=null}
+ close(){this.clearLock(true);this.closed=true;this.model?.close();this.model=null;this.current=this.color=null;this.targets.clear();this.lastRect=null}
 }
 
 </script>
 <script type="text/plain" data-module="duel.js">import {Battle,audio} from './battle.js';
-import {RoomClient,roomError,interval} from './rooms.js';
+import {RoomClient,roomError,interval,formatMode,validAim,weapons} from './rooms.js';
 import {GUNS} from './catalog.js';
 import {Tracker,autoReady} from './vision.js';
 import {I} from './icons.js';
@@ -3426,31 +3193,35 @@ import {medicines,medState,pulseHeal} from './meds.js';
 const $=id=>document.getElementById(id);
 const text=(id,value)=>{const el=$(id);if(el&&el.textContent!==String(value))el.textContent=value};
 const esc=s=>String(s||'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
-const requestRear=()=>navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}},audio:false});
+const requestRear=(facing='environment')=>navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:facing},width:{ideal:1280},height:{ideal:720}},audio:false});
 const stopFeed=stream=>stream?.getTracks().forEach(track=>track.stop());
 
 export function duelMenu(p,hooks,input=''){
  const {popup,quit,toast}=hooks;
  let client=null,match=null,closed=false,busy=false,started=false;
+ let size=0,capacity=10;
  let tab=input?'code':'public',visibility='public',publicRooms=[],roomTitle='';
  const video=$('livePreview'),badge=document.createElement('button');
  badge.id='camStatus';$('app').append(badge);
- let feed,opening=false;
+ let feed,opening=false,facing='environment';
+ const flip=document.createElement('button');flip.id='cameraSide';flip.textContent='Switch camera';
+ flip.onclick=()=>{if(opening||started)return;facing=facing==='environment'?'user':'environment';stopFeed(feed);feed=null;preview()};
+ $('app').append(flip);
  const visibilityChange=()=>{if(!started)feed?.getTracks().forEach(t=>t.enabled=!document.hidden)};
- const onPageHide=()=>client?.close();
+ const onPageHide=()=>{if(!closed)exit()};
  document.addEventListener('visibilitychange',visibilityChange);
  window.addEventListener('pagehide',onPageHide);
 
  function detach(){
   document.removeEventListener('visibilitychange',visibilityChange);
-  badge.remove();$('app').classList.remove('previewing');video.hidden=true;video.srcObject=null;
+  flip.remove();badge.remove();$('app').classList.remove('previewing');video.hidden=true;video.srcObject=null;
  }
  async function preview(){
   if(opening||started||closed)return;
   opening=true;badge.disabled=true;badge.textContent='Allow rear camera…';badge.className='';
   video.hidden=false;$('app').classList.add('previewing');
   try{
-   const stream=await requestRear();
+   const stream=await requestRear(facing);
    if(started||closed){stopFeed(stream);return}
    feed=stream;visibilityChange();video.srcObject=stream;await video.play();
    if(started||closed)return;
@@ -3472,7 +3243,7 @@ export function duelMenu(p,hooks,input=''){
  function ensureClient(){
   if(client)return client;
   client=new RoomClient(p,{
-   onPublicRooms:rooms=>{publicRooms=rooms||[];if(!closed&&!client?.state&&!match)menu()},
+   onPublicRooms:rooms=>{publicRooms=rooms||[];if(!closed&&!client?.state&&!match&&tab==='public')menu()},
    onState:(s,prev)=>{if(!closed)changed(s,prev)},
    onAck:ack=>{if(!closed&&match)match.onAck?.(ack)},
    onConnection:online=>{if(!closed&&match)match.onConnection?.(online)},
@@ -3488,7 +3259,7 @@ export function duelMenu(p,hooks,input=''){
   if(tab==='public'){
    const rows=publicRooms.length
     ?publicRooms.map(r=>`<div class="publicItem">
-      <div><strong>${esc(r.title)}</strong><small>${esc(r.hostName)} · ${r.playerCount}/${r.maxPlayers} players · ${r.started?'In match · Joinable':'Waiting'}</small></div>
+      <div><strong>${esc(r.title)}</strong><small>${formatMode(r.size)} · ${esc(r.hostName)} · ${r.playerCount}/${r.maxPlayers} players · ${r.started?'In match':'Waiting'}</small></div>
       <button class="primary" data-join="${esc(r.code)}" ${r.playerCount>=r.maxPlayers?'disabled':''}>${r.playerCount>=r.maxPlayers?'Full':'Join'}</button>
      </div>`).join('')
     :`<p class="note">No public servers live right now. Create a Public server or join a Private room with its code.</p>`;
@@ -3500,7 +3271,9 @@ export function duelMenu(p,hooks,input=''){
      <button type="button" data-vis="public" class="${visibility==='public'?'active':''}">${I('wifi',18)} Public Server</button>
      <button type="button" data-vis="private" class="${visibility==='private'?'active':''}">${I('lock',18)} Private (Code Only)</button>
     </div>
-    <button class="primary" id="makeRoom">${I('plus',20)} Create 10-Player Server</button>`;
+    <div class="formats" aria-label="Game mode">${[0,1,2,3,4,5].map(n=>`<button type="button" data-size="${n}" aria-pressed="${size===n}"><b>${formatMode(n)}</b><small>${n?2*n+' players · Teams':capacity+' max · All rivals'}</small></button>`).join('')}</div>
+    ${size?'<small>Teams A and B · Full teams required · No friendly fire</small>':`<label class="capLine">Free for all · Max players <select id="cap">${Array.from({length:9},(_,j)=>`<option ${capacity===j+2?'selected':''}>${j+2}</option>`).join('')}</select></label>`}
+    <button class="primary" id="makeRoom">${I('plus',20)} Create ${formatMode(size)} room</button>`;
   }else{
    body=`<form id="joinForm"><input id="codeInput" aria-label="Room code" placeholder="8-CHAR CODE" maxlength="9" autocomplete="off" spellcheck="false" value="${esc(input)}"><button class="primary" type="submit">Join Server</button></form>`;
   }
@@ -3528,6 +3301,8 @@ export function duelMenu(p,hooks,input=''){
    document.querySelectorAll('[data-vis]').forEach(b=>b.onclick=()=>{
     roomTitle=$('roomTitleInput').value;visibility=b.dataset.vis;menu();
    });
+   document.querySelectorAll('[data-size]').forEach(b=>b.onclick=()=>{size=Number(b.dataset.size);menu()});
+   if($('cap'))$('cap').onchange=e=>{capacity=Number(e.target.value);menu()};
    $('makeRoom').onclick=()=>createRoom();
   }else{
    $('joinForm').onsubmit=e=>{
@@ -3544,7 +3319,7 @@ export function duelMenu(p,hooks,input=''){
   busy=true;text('roomMsg','Creating server…');
   try{
    const title=$('roomTitleInput')?.value.trim()||roomTitle.trim();
-   await ensureClient().createRoom({title,visibility});
+   await ensureClient().createRoom({title,visibility,size,cap:size?2*size:capacity});
   }catch(e){if(!closed)text('roomMsg',roomError(e))}
   finally{busy=false}
  }
@@ -3573,39 +3348,43 @@ export function duelMenu(p,hooks,input=''){
   hooks.close();$('lobby').hidden=true;$('match').hidden=false;
   detach();
   match=new DuelBattle(p,client,{toast,exit,pause:confirmExit});
-  match.stream=feed;feed=null;
+  match.facing=facing;match.stream=feed;feed=null;
   match.start();match.sync(s,prev);
  }
 
  function changed(s,prev){
-  if(!s)return;
+  if(!s||closed)return;
   if(s.winnerUid){finish(s);return}
   if(match){match.sync(s,prev);return}
   if(s.start>0&&!started){launchMatch(s,prev);return}
 
+  const scroll=$('overlay').querySelector('.modalbody')?.scrollTop||0;
   const players=Object.values(s.players||{}).sort((a,b)=>a.slot-b.slot);
   const me=s.players?.[client.uid];
   const isHost=s.hostUid===client.uid;
   const count=players.length;
-  const rosterHtml=players.map((pl,idx)=>{
+  const enough=count>=2&&(!s.size||count===s.maxPlayers);
+  const rows=list=>list.map(pl=>{
    const gName=GUNS[pl.gun]?.name||'Weapon';
    const role=pl.uid===s.hostUid?' · Host':'';
-   const tag=pl.ready?'<span class="rTag ok">Ready</span>':'<span class="rTag">Joined</span>';
-   return `<div class="rosterItem"><div class="rLeft"><span class="rSeat">#${idx+1}</span><div><div class="rName">${esc(pl.name)}${pl.uid===client.uid?' (You)':''}${role}</div><div class="rGun">${esc(gName)}</div></div></div>${tag}</div>`;
+   const tag=client.now()-pl.seen>18000?'<span>Reconnecting</span>':pl.ready?'<span class="rTag ok">Ready</span>':'<span class="rTag">Joined</span>';
+   return `<div class="rosterItem"><div class="rLeft"><span class="rSeat">#${pl.slot+1}</span><div><div class="rName">${esc(pl.name)}${pl.uid===client.uid?' (You)':''}${role}</div><div class="rGun">${esc(gName)}</div></div></div>${tag}</div>`;
   }).join('');
 
-  popup(`${esc(s.title||'Live Room')} (${count}/10)`,`<div class="duelIntro">
-   <div class="netBadge">${s.visibility==='private'?I('lock',15)+' Private Server':I('wifi',15)+' Public Server'} · Share code below</div>
+  const rosterHtml=s.size?['A','B'].map(team=>`<section class="squad team${team}"><b>Team ${team}</b>${rows(players.filter(pl=>pl.team===team))||'<small>Open slots</small>'}</section>`).join(''):rows(players);
+  popup(`${esc(s.title||'Live Room')} (${count}/${s.maxPlayers})`,`<div class="duelIntro">
+   <div class="netBadge">${s.visibility==='private'?I('lock',15)+' Private Server':I('wifi',15)+' Public Server'} · ${formatMode(s.size)} · ${players.filter(pl=>client.now()-pl.seen<18000).length} online</div>
    <button class="roomCode" id="copyCode">${s.code.slice(0,4)} ${s.code.slice(4)}</button>
    <div class="shareRow"><button id="copyInvite" class="panel">Copy invite</button><button class="panel" id="copyNumber">Copy code</button></div>
-   <div class="roster">${rosterHtml}</div>
+   <div class="roster ${s.size?'teamGrid':''}">${rosterHtml}</div>
    <div class="shareRow">
     <button id="toggleReady" class="panel">${me?.ready?'Cancel Ready':'Ready Up'}</button>
-    ${isHost?`<button id="hostStart" class="panel" ${count<2?'disabled':''}>Start Match</button>`:''}
+    ${isHost?`<button id="hostStart" class="panel" ${!enough||!players.every(pl=>pl.ready)?'disabled':''}>${!enough?'Need '+s.maxPlayers:'Start Match'}</button>`:''}
    </div>
    <button id="openCam" class="primary" ${count<2?'disabled':''}>${I('camera')} ${count<2?'Waiting for players (need 2+)':'Open AR Camera & Pair'}</button>
    <div id="roomMsg" role="status"></div></div>`,'duel');
 
+  $('overlay').querySelector('.modalbody').scrollTop=scroll;
   const copy=async share=>{
    const value=share&&location.protocol==='https:'?location.origin+location.pathname+'#duel='+s.code:s.code;
    try{await navigator.clipboard.writeText(value);toast(value===s.code?'Code copied':'Invite copied')}
@@ -3626,11 +3405,11 @@ export function duelMenu(p,hooks,input=''){
 
  function finish(s){
   if(closed)return;
-  const myUid=client?.uid;
+  const myUid=client?.uid,clientTime=client.now();
   const me=s.players?.[myUid]||{hp:0,kills:0};
-  const win=s.winnerUid===myUid,cancel=s.winnerUid==='__closed__';
+  const win=s.size?s.winningTeam===me.team:s.winnerUid===myUid,cancel=s.winnerUid==='__closed__';
   const board=Object.values(s.players||{}).sort((a,b)=>(b.uid===s.winnerUid?1:0)-(a.uid===s.winnerUid?1:0)||Number(b.alive)-Number(a.alive)||b.kills-a.kills||b.hp-a.hp);
-  const winnerName=s.players?.[s.winnerUid]?.name||'Winner';
+  const winnerName=s.size?'Team '+s.winningTeam:s.players?.[s.winnerUid]?.name||'Winner';
   cleanup();
   if(!cancel){
    p.matches++;p.duelMatches=(p.duelMatches||0)+1;
@@ -3641,9 +3420,9 @@ export function duelMenu(p,hooks,input=''){
    hooks.save();
   }
   if(p.options.sound&&!cancel)audio.play(win?'victory':'defeat');
-  const rows=board.map((pl,i)=>`<div class="${pl.uid===myUid?'you':''}"><span>#${i+1} ${esc(pl.name)}</span><span>${pl.kills} KO · ${pl.alive?pl.hp+' HP':'OUT'}</span></div>`).join('');
-  popup(cancel?'Room closed':win?'Victory':winnerName+' wins',`<div class="duelIntro">
-   <div class="eyebrow">Live Shooting · ${board.length} players</div>
+  const rows=board.map((pl,i)=>`<div class="${pl.uid===myUid?'you':''}"><span>${pl.team?pl.team+' · ':''}#${pl.slot+1} ${esc(pl.name)}</span><span>${pl.kills} K / ${pl.alive?0:1} D · ${pl.alive?pl.hp+' HP':'OUT'}</span></div>`).join('');
+  popup(cancel?'Room closed':win?'Victory':'Defeat',`<div class="duelIntro">
+   <div class="eyebrow">${formatMode(s.size)} · ${cancel?'Canceled':esc(winnerName)+' wins · '+Math.max(0,Math.floor((clientTime-s.start)/1000))+'s'}</div>
    <div class="duelBoard">${rows}</div>
    ${cancel?'':`<p>+${(win?180:50)+(me.kills||0)*25} XP · +${(win?120:30)+(me.kills||0)*15} credits</p>`}
    <button id="again" class="primary">Play Again</button><button id="duelLobby" class="panel">Lobby</button></div>`,'duelResult');
@@ -3665,12 +3444,18 @@ class DuelBattle extends Battle{
  constructor(p,client,hooks){
   super(p,true,hooks);
   this.client=client;this.room=client;
-  const s=this.s;s.mode=0;s.counter=Infinity;s.next=Infinity;
+  const s=this.s;s.multiplayer=true;
+  const original=s.fire.bind(s);
+  s.fire=(...args)=>{
+   if(!this.canFire||this.editingHud||this.shotPending||!this.client.connected||!$('overlay').hidden||document.hidden||this.client.now()<this.client.state.players[this.client.uid].reload)return;
+   original(...args);
+  };
+  s.mode=0;s.counter=Infinity;s.next=Infinity;
   this.canFire=false;this.wasCanFire=false;this.locked=false;this.lastHitAt=0;
   this.targetUid='';this.pairing=true;this.lastStripKey='';this.hitEl=null;
  }
  start(){
-  super.start();$('match').classList.add('duelActive');
+  this.stock();super.start();$('match').classList.add('duelActive');
   document.querySelector('#hud .rightTopRow')?.insertAdjacentHTML('beforeend',medicines());
   $('pauser').title='Leave room';$('pauser').innerHTML=I('close');
   this.auto=true;
@@ -3708,8 +3493,8 @@ class DuelBattle extends Battle{
    const state=this.client.state;
    const target=state?.players?.[this.targetUid];
    if(!target){this.hooks.toast('Select a friend pill at the top first.');return}
-   if(!this.tracker?.pairFor(target.uid,target.name)){
-    this.hooks.toast('Hold the reticle on '+target.name+'’s shirt.');
+   if(!target.alive||!this.tracker?.pairFor(target.uid,target.name)){
+    this.hooks.toast(this.tracker?.status==='Use a different color'?'Similar colors. Choose a distinct patch.':'Center '+target.name+'’s shirt.');
     return;
    }
    this.lastStripKey='';
@@ -3739,13 +3524,18 @@ class DuelBattle extends Battle{
 
   this.listen($('donePair'),'click',()=>{this.pairing=false});
  }
+ stock(){
+  const s=this.s,g=s.gun.id;
+  s.stats.mag=weapons[g*2];s.reloadLength=weapons[2*g+1]/1000;s.ammo=s.stats.mag;
+  s.stats.rpm=Math.min(s.stats.rpm,60000/interval[s.gun.cat]);
+ }
  swapGun(){
   if(this.client.state?.start){this.hooks.toast('Weapon locked once the match starts.');return}
-  super.swapGun();
+  super.swapGun();this.stock();text('magMax',this.s.stats.mag);
   this.client.sendAction('gun',{gun:this.s.gun.id});
  }
  onConnection(online){
-  if(!online)this.release();
+  if(!online){this.release();this.shotPending=false;this.tracker?.clearLock(true)}
   const nb=$('netBanner');if(nb)nb.hidden=online;
  }
  onAck(ack){
@@ -3755,26 +3545,29 @@ class DuelBattle extends Battle{
    if(this.p.options.sound)audio.play('heal',this.s.stats);
    this.message('+'+ack.gained+' HP',.9);
   }
-  if(ack.type==='shot:reject'&&ack.op==='hit'&&ack.reason==='empty_mag'){
-   this.s.reload();
+  if(ack.type==='shot:reject'){
+   const me=this.client.state?.players?.[this.client.uid];
+   if(me){this.s.ammo=me.ammo;this.s.reloading=Math.max(0,(me.reload-this.client.now())/1000)}
+   this.shotPending=false;
+   if(ack.op==='start')this.hooks.toast('Fill both teams and ready up first.');
   }
  }
  async openCamera(){
   await Promise.resolve();if(this.dead)return;
   try{
    if(!navigator.mediaDevices?.getUserMedia)throw Error();
-   const stream=this.stream?.getVideoTracks().some(t=>t.readyState==='live')?this.stream:await requestRear();
+   const stream=this.stream?.getVideoTracks().some(t=>t.readyState==='live')?this.stream:await requestRear(this.facing);
    if(this.dead){stream.getTracks().forEach(t=>t.stop());return}
    this.stream=stream;this.camera.srcObject=stream;this.camera.hidden=false;
    await this.camera.play();if(this.dead)return;
    const vt=stream.getVideoTracks()[0];
-   if(vt)this.listen(vt,'ended',()=>{if(!this.dead)this.failed()});
-   this.s.live=true;this.tracker=new Tracker(this.camera);this.tracker.start();this.launch();
+   if(vt)this.listen(vt,'ended',()=>{if(!this.dead&&this.stream===stream)this.failed()});
+   this.tracker?.close();this.s.live=true;this.tracker=new Tracker(this.camera);if(this.p.options.quality==='Low'){this.tracker.maxDim=336;this.tracker.scanMs=120}this.tracker.start();$('waiting').hidden=true;this.launch();
   }catch{if(!this.dead)this.failed()}
  }
  fallback(){this.hooks.exit()}
  failed(){
-  this.release();this.locked=false;this.canFire=false;
+  this.release();this.locked=false;this.canFire=false;this.tracker?.close();this.tracker=null;this.stopCamera();
   const wait=$('waiting');wait.hidden=false;
   wait.innerHTML='<h3>Camera required</h3><p>Open Strikebeam AR over HTTPS and allow rear camera access.</p><div style="display:flex;gap:10px"><button id="retryCam" class="primary">Retry camera</button><button id="backRoom" class="panel">Leave room</button></div>';
   $('retryCam').onclick=()=>{wait.innerHTML='<div class="spinLine"></div><h3>Starting camera</h3>';this.openCamera()};
@@ -3834,6 +3627,7 @@ class DuelBattle extends Battle{
   }
   if(oldMe&&me.hp<oldMe.hp){this.s.red=.36;this.event('damage',null)}
   if(oldMe&&me.hp>oldMe.hp){
+   pulseHeal(state.action);
    this.s.healGlow=.55;
    if(this.p.options.sound)audio.play('heal',this.s.stats);
    this.message('+'+(me.hp-oldMe.hp)+' HP',.85);
@@ -3852,11 +3646,18 @@ class DuelBattle extends Battle{
    }
   }
   if(!old?.start&&state.start>0){
+   if(this.p.options.sound)audio.play('ready',this.s.stats);
    this.pairing=!this.tracker?.targets.size;
    if(!old)this.hooks.toast('Match in progress! Pair a friend’s shirt and tap Combat.',2600);
   }
+  if(!me.alive){this.release();this.s.burst=0;this.canFire=false}
+  if(state.actor===myUid&&['hit','miss','reload'].includes(state.action)||!oldMe||me.seq!==oldMe.seq){
+   this.shotPending=false;
+   this.s.ammo=me.ammo;
+   if(me.reload>this.client.now())this.s.reloading=(me.reload-this.client.now())/1000;
+  }
   this.s.health=me.hp;
-  this.lastStripKey='';
+  if(!old||old.playerCount!==state.playerCount)this.lastStripKey='';
  }
  event(k,d){
   if(k==='reload'){
@@ -3869,12 +3670,12 @@ class DuelBattle extends Battle{
    const targetUid=this.tracker?.matchedUid;
    const target=state?.players?.[targetUid];
    const aim=this.tracker?.aimData(now);
-   if(!live||!this.canFire||!this.tracker?.valid(now)||this.tracker?.ambiguous||!aim?.inBox||aim.conf<.45||!target||!target.alive||!this.client.connected||!$('overlay').hidden){
-    this.message(this.tracker?.ambiguous?'Unverified':'No lock',.4);
-   }else if(now-this.lastHitAt>=interval[cat]){
-    this.lastHitAt=now;
-    this.client.sendAction('hit',{targetUid,shotId:this.client.nextShotId(),lockAge:Math.round(now-this.tracker.at),aim});
-   }
+   const me=state.players[this.client.uid];
+   const friendly=state.size&&target&&(!target.team||!me.team||target.team===me.team);
+   const ok=live&&this.canFire&&this.tracker?.valid(now)&&!this.tracker.ambiguous&&validAim(aim)&&target?.alive&&target.uid!==me.uid&&!friendly;
+   if(!ok)this.message(friendly?'Teammate protected':'No lock',.4);
+   this.lastHitAt=now;
+   this.shotPending=this.client.sendAction(ok?'hit':'miss',{targetUid:ok?targetUid:'',shotId:this.client.nextShotId(),lockAge:Math.round(now-(this.tracker?.at||0)),aim});
   }
   if(k!=='end')super.event(k,d);
  }
@@ -3884,7 +3685,8 @@ class DuelBattle extends Battle{
    this.tracker.scan(performance.now(),this.s.w,this.s.h,this.s.F/this.s.baseF);
   }
   const t=performance.now();
-  const lock=this.canFire&&this.client.connected&&!document.hidden&&$('overlay').hidden&&$('waiting').hidden&&autoReady(this.tracker,t);
+  const state=this.client.state,pl=state.players[this.client.uid],target=state.players[this.tracker?.matchedUid];
+  const lock=target?.alive&&(!state.size||pl.team&&target.team&&pl.team!==target.team)&&this.canFire&&this.client.connected&&!document.hidden&&$('overlay').hidden&&$('waiting').hidden&&autoReady(this.tracker,t);
   if(!lock&&!this.held.size&&!this.keys.has('Space'))this.s.burst=0;
   if(lock&&this.auto&&t-this.lastHitAt>=interval[this.s.gun.cat])this.triggerJustPressed=true;
   super.loop(now);
@@ -3900,12 +3702,16 @@ class DuelBattle extends Battle{
   this.wasCanFire=this.canFire;
 
   const tracker=this.tracker,tNow=performance.now();
-  const valid=tracker?.valid(tNow),canPair=tracker?.canPair(tNow);
+  const tracked=state.players[tracker?.matchedUid],friendly=state.size&&tracked?.team===me.team;
+  const valid=tracker?.valid(tNow)&&tracked?.alive&&!friendly,canPair=tracker?.canPair(tNow);
   const selTarget=state.players[this.targetUid]||opponents.find(x=>x.alive)||opponents[0];
   if(selTarget&&selTarget.uid!==this.targetUid)this.targetUid=selTarget.uid;
 
-  text('wave',`${aliveCount} Alive · ${me.kills||0} KO`);
-  text('count',!online?'Reconnecting…':!me.alive?'Eliminated · Spectating':live?'Live Shooting':state.start?'Starts in '+Math.ceil((state.start-now)/1000):me.ready?'Ready · Pair more or wait':'Pair friends below');
+  const aliveTeam=k=>Object.values(state.players).filter(v=>v.team===k&&v.alive).length;
+  const elapsed=Math.max(0,Math.floor((now-state.start)/1000));
+  text('wave',state.size?`You ${me.team} · A ${aliveTeam('A')} vs B ${aliveTeam('B')}`:`${aliveCount} Alive · ${me.kills||0} KO`);
+  $('wave').className=me.team?'team'+me.team:'';
+  text('count',!online?'Reconnecting…':!me.alive?'Eliminated · Spectating':live?`${Math.floor(elapsed/60)}:${String(elapsed%60).padStart(2,'0')} · ${me.kills} KO`:state.start?'Starts in '+Math.ceil((state.start-now)/1000):me.ready?'Ready · Pair more or wait':'Pair friends below');
   text('health',me.hp);if($('bar'))$('bar').style.width=me.hp+'%';
   text('rounds',this.s.ammo);text('pts',state.code);
 
@@ -3916,7 +3722,7 @@ class DuelBattle extends Battle{
    this.lastStripKey=stripKey;
    const chips=opponents.map(o=>{
     const isPaired=tracker?.targets.has(o.uid),isSel=o.uid===this.targetUid;
-    return `<button type="button" class="targetChip ${isSel?'sel':''} ${isPaired?'paired':''} ${o.alive?'':'dead'}" data-uid="${esc(o.uid)}"><i class="dot"></i><span>${esc(o.name)} · ${o.alive?o.hp+'HP':'OUT'}</span></button>`;
+    return `<button type="button" class="targetChip ${isSel?'sel':''} ${isPaired?'paired':''} ${o.alive?'':'dead'}" data-uid="${esc(o.uid)}"><i class="dot"></i><span>${o.team?o.team+' · ':''}#${o.slot+1} ${esc(o.name)} · ${o.alive?o.hp+'HP':'OUT'}</span></button>`;
    }).join('');
    const pairChip=live&&me.alive?`<button type="button" class="targetChip ${showPair?'sel':''}" data-pairtoggle="1">${showPair?'Combat':'+ Pair'}</button>`:'';
    $('targetStrip').innerHTML=chips+pairChip;
@@ -3928,12 +3734,13 @@ class DuelBattle extends Battle{
   $('readyMatch').hidden=!!state.start;
   if(!state.start){
    const isHost=state.hostUid===myUid&&opponents.length>=1;
-   text('readyMatch',me.ready?(isHost?'Start Now':'Ready ✓'):'Ready Up');
+   $('readyMatch').disabled=isHost&&me.ready&&((state.size&&opponents.length+1!==state.maxPlayers)||opponents.some(o=>!o.ready));
+   text('readyMatch',me.ready?(isHost?($('readyMatch').disabled?'Waiting':'Start Now'):'Ready ✓'):'Ready Up');
   }
   $('donePair').hidden=!live||!this.pairing;
 
   $('lockLabel').classList.toggle('lockOK',!!valid);
-  text('lockLabel',!online?'Connection paused':!me.alive?'You were eliminated':live&&valid&&this.auto?'AUTO LOCK · '+tracker.matchedName:tracker?.status||'Starting');
+  text('lockLabel',!online?'Connection paused':!me.alive?'You were eliminated':friendly?'Team '+me.team+' · Protected':live&&valid&&this.auto?'AUTO LOCK · '+tracker.matchedName:tracker?.status||'Starting');
 
   $('scope').classList.toggle('engaged',this.s.aim);
   $('focusBtn')?.classList.toggle('focusOn',this.s.focus);
@@ -3979,7 +3786,7 @@ import {Battle,audio} from './battle.js';
 
 const $=id=>document.getElementById(id);let key='strikebeam.profile.1';
 const P=newPlayer();
-try{const saved=JSON.parse(localStorage.getItem(key));if(saved)Object.assign(P,saved)}catch{}
+try{const saved=JSON.parse(localStorage.getItem(key)||(key.endsWith('.guest')?localStorage.getItem('strikebeam.profile.1'):null));if(saved)Object.assign(P,saved)}catch{}
 P.mode=0;if(!Array.isArray(P.best))P.best=[0];
 let page='home',selected=P.gun,filter=0,slot=0,dialog='',session,ar=false,preview=null;
 const persist=()=>{try{localStorage.setItem(key,JSON.stringify(P))}catch{toast('Progress is temporary in this browser')}};
@@ -3994,7 +3801,7 @@ function toast(s,ms=2600){clearTimeout(toastID);$('toast').textContent=s;$('toas
 // PWA standalone detection & install controls
 const isStandalone=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
 const isIOS=()=>/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
-const canInstall=()=>!isStandalone()&&(!!deferredInstall||isIOS());
+const canInstall=()=>!isStandalone()&&(!!deferredInstall||isIOS()||matchMedia('(pointer: coarse)').matches);
 function refreshInstallButtons(){
  const show=canInstall();
  const li=$('loginInstall');if(li)li.hidden=!show;
@@ -4026,7 +3833,7 @@ async function triggerInstall(){
 // Mandatory Update enforcement across all players
 function showMandatoryUpdate(info){
  if(updateRequired)return;
- updateRequired=true;
+ updateRequired=true;duel?.exit();session?.destroy();session=null;
  const ver=info?.version||'New';
  const notes=info?.releaseNotes||'A newer version is live on the server. All players must update so rooms and damage rules stay synced.';
  const gate=$('updateGate');
@@ -4042,10 +3849,10 @@ function showMandatoryUpdate(info){
   $('applyUpdateBtn').disabled=true;$('applyUpdateBtn').textContent='Updating…';
   try{
    if(swReg?.waiting)swReg.waiting.postMessage({type:'SKIP_WAITING'});
-   if('caches' in window){const keys=await caches.keys();await Promise.all(keys.map(k=>caches.delete(k)))}
+   if('caches' in window){const keys=await caches.keys();await Promise.all(keys.filter(k=>k.startsWith('strikebeam-')).map(k=>caches.delete(k)))}
    if(swReg)await swReg.update().catch(()=>{});
   }catch{}
-  location.reload();
+  const next=new URL(location.href);next.searchParams.set('release',ver);location.replace(next);
  };
 }
 async function verifyVersion(){
@@ -4079,7 +3886,7 @@ function header(){
  const unclaimed=missions.some((m,i)=>P[m[2]]>=m[3]&&!P.awards.includes(i));
  $('nav').innerHTML=`<button class="brand" data-do="home" aria-label="Strikebeam AR home"><img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1NCA1MCI+PHBhdGggZmlsbD0iI2ZmY2IyOCIgZD0iTTE0IDNINTNMNDQgMTNIMjBMMTYgMjBINDNMMTMgNDlMMjEgMzBIMFoiLz48cGF0aCBmaWxsPSIjZmZjYjI4IiBkPSJNMzkgMzFMNDggMjFMMzkgNDNIMjRaIi8+PC9zdmc+Cg==" alt=""><span>STRIKEBEAM</span><b>AR</b></button>
  <nav>${[['home','home'],['armory','gun'],['career','trophy']].map(([p,i])=>`<button data-do="${p}" class="${page===p||page==='smith'&&p==='armory'?'active':''}">${I(i,23)}${p}${p==='career'&&unclaimed?'<i class="new"></i>':''}</button>`).join('')}</nav>
- <div class="tools"><button data-do="rewards" title="Credits and challenges">${coins(P.balance)}</button>${canInstall()?`<button class="installBtn" data-do="install" title="Install App">${I('download',18)}<span>Install</span></button>`:''}${iconBtn('full','full','Full screen','icon full')}${iconBtn('settings','gear','Settings')}</div>`;
+ <div class="tools"><button data-do="rewards" title="Credits and challenges">${coins(P.balance)}</button>${canInstall()?`<button class="installBtn" data-do="installApp" title="Install App">${I('download',18)}<span>Install</span></button>`:''}${iconBtn('full','full','Full screen','icon full')}${iconBtn('settings','gear','Settings')}</div>`;
 }
 function stats(detail=false){
  const s=buildStats(G(),equipped());
@@ -4185,7 +3992,7 @@ function settings(){
  ${[['sound','Sound effects'],['haptics','Vibration'],['gyro','Motion aim in AR'],['assist','Aim assist']].map(([k,n])=>`<button class="row toggle ${o[k]?'on':''}" data-do="option" data-opt="${k}" aria-pressed="${o[k]}">${n}<span class="switch"></span></button>`).join('')}
  <label class="row">Aim speed<input id="sensitivity" type="range" min=".4" max="2" step=".1" value="${o.speed}"></label>
  <button class="row" data-do="quality">Graphics <b>${o.quality}</b></button>
- ${canInstall()?`<button class="row" data-do="install">Install Mobile App ${I('download')}</button>`:''}
+ ${canInstall()?`<button class="row" data-do="installApp">Install Mobile App ${I('download')}</button>`:''}
  ${playerType==='Guest'?`<button class="row" data-do="linkgoogle">Sign in with Google <b>Upgrade</b></button>`:''}
  <button class="row" data-do="logout">Switch Account <b>${playerType}</b></button>
  <button class="row" data-do="help">How to play ${I('help')}</button>
@@ -4194,7 +4001,7 @@ function settings(){
  $('sensitivity').oninput=e=>{o.speed=Number(e.target.value);persist()};
 }
 function help(){
- popup('How to play',`<div class="guide"><h3>${I('team')} Live Shooting (10 Players)</h3><p>Open Live Shoot to join a Public server, create a Public or Private server, or join with an 8-character room code. Select each friend’s pill, aim at their shirt, and tap Pair!</p>
+ popup('How to play',`<div class="guide"><h3>${I('team')} Live Shooting (10 Players)</h3><p>Open Live Shoot to join a Public server, create a Public or Private server, or join with an 8-character room code. Choose Solo for free-for-all or 1v1 to 5v5 for teams. Use distinct shirts. Select a player by number, center their shirt and tap Pair. Everyone readies up before the host starts. Teammates are protected. Last surviving side wins.</p>
  <h3>${I('drone')} Solo Training</h3><p>Practice recoil, optics, and target tracking in Solo Training waves. Use EMP pulses, +25 HP pills, and +40 HP injectors to survive.</p>
  <h3>${I('camera')} Mobile & PWA</h3><p>Tap Install App for full-screen mobile controls and fast launches. Camera video stays strictly on your device.</p></div><button class="primary" data-do="settings">Settings</button>`,'help');
 }
@@ -4233,7 +4040,7 @@ async function fullscreen(){
  }catch{toast('Full screen is unavailable here. Install the PWA for full-screen mode.')}
 }
 function activate(a,n,b){
- if(a==='install'){triggerInstall();return}
+ if(a==='installApp'){triggerInstall();return}
  if(duel){if(a==='close'){if(dialog==='duelExit')close();else duel.exit()}return}
  switch(a){
  case 'logout':signOut();break;
@@ -4270,7 +4077,7 @@ function activate(a,n,b){
  case 'option':{
   const k=b.dataset.opt;P.options[k]=!P.options[k];b.classList.toggle('on',P.options[k]);b.setAttribute('aria-pressed',P.options[k]);persist();break;
  }
- case 'quality':P.options.quality=({'Auto':'Low','Low':'High','High':'Auto'})[P.options.quality];b.querySelector('b').textContent=P.options.quality;persist();break;
+ case 'quality':P.options.quality=({'Auto':'Low','Low':'Medium','Medium':'High','High':'Auto'})[P.options.quality];b.querySelector('b').textContent=P.options.quality;persist();break;
  case 'leave':quit();break;
  case 'hudedit':close();session?.resume();session?.openHudEditor(true);break;
  case 'resume':close();session?.resume();break;
@@ -4283,7 +4090,7 @@ document.addEventListener('click',e=>{
  activate(b.dataset.do,+b.dataset.n,b);
 });
 document.addEventListener('keydown',e=>{
- if(!playerType||e.target.matches('input')||e.repeat)return;
+ if(updateRequired||!playerType||e.target.matches('input,select')||e.repeat)return;
  if(duel){if(e.key==='Escape'){if(dialog==='duelExit')close();else duel.escape()}return}
  if(e.key==='Escape'){
   if(dialog==='pause')activate('resume');else if(dialog==='result')quit();else if(dialog)close();else if(session)session.pause();else if(page==='smith')activate('back');else go('home');
@@ -4304,7 +4111,7 @@ function enter(user){
  playerType=isGoogle?'Google':'Guest';
  key='strikebeam.profile.1'+(isGoogle?'.'+user.uid:'.guest');
  Object.assign(P,newPlayer());
- try{const saved=JSON.parse(localStorage.getItem(key));if(saved)Object.assign(P,saved)}catch{}
+ try{const saved=JSON.parse(localStorage.getItem(key)||(key.endsWith('.guest')?localStorage.getItem('strikebeam.profile.1'):null));if(saved)Object.assign(P,saved)}catch{}
  P.mode=0;if(!Array.isArray(P.best))P.best=[0];
  if(typed)P.callsign=typed.slice(0,14);
  else if(user?.displayName&&P.callsign==='Ranger')P.callsign=user.displayName.slice(0,14);
