@@ -2169,7 +2169,7 @@ export class RoomClient{
   this.uid=getAccountUid();this.netId='';this.offset=0;this.connected=false;
   this.state=null;this.code='';this.closed=false;this.mode='';
   this.ws=null;this.pingTimer=null;this.reconnTimer=null;
-  this.fb=null;this.publicUnsub=null;this.roomUnsub=null;this.offsetUnsub=null;
+  this.fb=null;this.publicUnsub=null;this.roomUnsub=null;this.offsetUnsub=null;this.hostOnDisconnect=null;
  }
  now(){return Date.now()+this.offset}
  async detectTransport(){
@@ -2318,7 +2318,7 @@ export class RoomClient{
   this.pingTimer=setInterval(()=>{
    if(this.closed||this.mode!=='rtdb'||!this.code||!this.state||this.state.winnerUid)return;
    const me=this.state.players?.[this.uid];
-   if(me&&Date.now()-(me.seen||0)>=12000)this.sendActionRtdb('ping');
+   if(me&&this.now()-(me.seen||0)>=15000)this.sendActionRtdb('ping');
   },15000);
  }
  watchPublicRoomsRtdb(){
@@ -2328,10 +2328,18 @@ export class RoomClient{
   const q=mod.rtdb.query(mod.rtdb.ref(mod.db,'strikebeamV1/publicRooms'),mod.rtdb.orderByChild('netId'),mod.rtdb.equalTo(this.netId));
   this.publicUnsub=mod.rtdb.onValue(q,snap=>{
    const val=snap.val()||{};
-   const cutoff=this.now()-ROOM_TTL_MS;
-   const list=Object.values(val)
-    .filter(r=>r&&r.code&&r.playerCount>0&&(!r.created||r.created>=cutoff))
-    .sort((a,b)=>(b.updated||0)-(a.updated||0));
+   const now=this.now(),cutoff=now-ROOM_TTL_MS,staleCut=now-120000;
+   const list=[];
+   for(const r of Object.values(val)){
+    if(!r||!r.code)continue;
+    const expired=(r.created&&r.created<cutoff)||(r.updated&&r.updated<staleCut);
+    if(r.playerCount<=0||r.started||expired){
+     if(expired||r.started)mod.rtdb.remove(mod.rtdb.ref(mod.db,'strikebeamV1/publicRooms/'+r.code)).catch(()=>{});
+     continue;
+    }
+    list.push(r);
+   }
+   list.sort((a,b)=>(b.updated||0)-(a.updated||0));
    this.hooks.onPublicRooms?.(list,this.netId);
   },err=>{
    if(!this.code)this.hooks.onError?.(roomError(err));
@@ -2352,6 +2360,11 @@ export class RoomClient{
     }
     return;
    }
+   if(val.winnerUid&&val.visibility==='public'){
+    this.hostOnDisconnect?.cancel().catch(()=>{});
+    this.hostOnDisconnect=null;
+    mod.rtdb.remove(mod.rtdb.ref(mod.db,'strikebeamV1/publicRooms/'+code)).catch(()=>{});
+   }
    this.state=val;this.code=val.code||code;
    this.hooks.onState?.(this.state,prev);
   },err=>{
@@ -2363,7 +2376,9 @@ export class RoomClient{
   if(!mod?.db||!room||room.visibility!=='public'||!room.code)return;
   const pubRef=mod.rtdb.ref(mod.db,'strikebeamV1/publicRooms/'+room.code);
   const players=Object.values(room.players||{});
-  if(room.winnerUid||players.length===0){
+  if(room.winnerUid||room.start>0||players.length===0){
+   this.hostOnDisconnect?.cancel().catch(()=>{});
+   this.hostOnDisconnect=null;
    await mod.rtdb.remove(pubRef).catch(()=>{});
    return;
   }
@@ -2377,7 +2392,7 @@ export class RoomClient{
    playerCount:players.length,
    aliveCount:players.filter(p=>p.alive).length,
    maxPlayers:10,
-   started:room.start>0,
+   started:false,
    created:room.created||this.now(),
    updated:mod.rtdb.serverTimestamp()
   }).catch(()=>{});
@@ -2405,7 +2420,10 @@ export class RoomClient{
  }
  async createRoomRtdb({title='',visibility='public'}={}){
   const mod=this.fb;
-  if(this.code)await this.sendActionRtdb('leave').catch(()=>{});
+  if(this.code){
+   await this.sendActionRtdb('leave').catch(()=>{});
+   this.roomUnsub?.();this.roomUnsub=null;this.code='';this.state=null;
+  }
   const vis=visibility==='private'?'private':'public';
   const name=cleanCallsign(this.p.callsign);
   const gun=cleanGun(this.p.gun);
@@ -2442,6 +2460,10 @@ export class RoomClient{
    const room=res.snapshot.val();
    this.state=room;this.code=code;
    this.watchRoomRtdb(code);
+   if(vis==='public'){
+    const pubRef=mod.rtdb.ref(mod.db,'strikebeamV1/publicRooms/'+code);
+    try{this.hostOnDisconnect=mod.rtdb.onDisconnect(pubRef);await this.hostOnDisconnect.remove()}catch{this.hostOnDisconnect=null}
+   }
    await this.syncPublicSummary(room);
    this.hooks.onState?.(room,null);
    return room;
@@ -2461,65 +2483,94 @@ export class RoomClient{
  }
  async joinRoomRtdb(code){
   const mod=this.fb;
-  if(this.code&&this.code!==code)await this.sendActionRtdb('leave').catch(()=>{});
+  if(this.code&&this.code!==code){
+   await this.sendActionRtdb('leave').catch(()=>{});
+   this.roomUnsub?.();this.roomUnsub=null;this.code='';this.state=null;
+  }
   const roomRef=mod.rtdb.ref(mod.db,'strikebeamV1/rooms/'+code);
-  let snap;
+  const pubRef=mod.rtdb.ref(mod.db,'strikebeamV1/publicRooms/'+code);
+  let preUnsub=null;
   try{
-   snap=await mod.rtdb.get(roomRef);
-  }catch{
-   throw Error('Nearby network only: connect all players to the same Wi-Fi or hotspot to join.');
-  }
-  const initial=snap.val();
-  if(!initial||initial.winnerUid||this.now()-(initial.created||0)>ROOM_TTL_MS){
-   throw Error('Room not found or already closed.');
-  }
-  if(initial.netId!==this.netId){
-   throw Error('Nearby network only: connect all players to the same Wi-Fi or hotspot to join.');
-  }
-  const name=cleanCallsign(this.p.callsign);
-  const gun=cleanGun(this.p.gun);
-  let failReason='';
-  const res=await mod.rtdb.runTransaction(roomRef,cur=>{
-   if(!cur||cur.winnerUid||this.now()-(cur.created||0)>ROOM_TTL_MS){failReason='Room not found or already closed.';return}
-   if(cur.netId!==this.netId){failReason='Nearby network only: connect all players to the same Wi-Fi or hotspot to join.';return}
-   const players=cur.players?{...cur.players}:{};
-   if(players[this.uid]){
-    const me={...players[this.uid],name,seen:mod.rtdb.serverTimestamp()};
-    if(!cur.start)me.gun=gun;
-    players[this.uid]=me;
-    return {...cur,players,rev:(cur.rev||1)+1,updated:mod.rtdb.serverTimestamp(),actor:this.uid,target:this.uid,action:'ping'};
+   // Keep an active listener so RTDB's local cache is synced before runTransaction runs.
+   const initial=await new Promise((resolve,reject)=>{
+    let settled=false;
+    const t=setTimeout(()=>{if(!settled){settled=true;reject(Error('Room lookup timed out.'))}},7000);
+    preUnsub=mod.rtdb.onValue(roomRef,snap=>{
+     if(!settled){settled=true;clearTimeout(t);resolve(snap.val())}
+    },err=>{
+     if(!settled){settled=true;clearTimeout(t);reject(err)}
+    });
+   });
+   if(!initial||initial.winnerUid||this.now()-(initial.created||0)>ROOM_TTL_MS){
+    if(!initial||initial.visibility==='public')await mod.rtdb.remove(pubRef).catch(()=>{});
+    throw Error('Room not found or already closed.');
    }
-   const count=Object.keys(players).length;
-   if(count>=10){failReason='Room is full (10/10 players).';return}
-   const used=new Set(Object.values(players).map(p=>p.slot));
-   let slot=-1;
-   for(let i=0;i<10;i++){if(!used.has(i)){slot=i;break}}
-   if(slot<0){failReason='Room is full (10/10 players).';return}
-   players[this.uid]={
-    uid:this.uid,name,gun,slot,hp:100,alive:true,kills:0,deaths:0,
-    pill:1,stim:1,healAt:0,shot:0,seen:mod.rtdb.serverTimestamp(),ready:false
-   };
-   const list=Object.values(players);
-   return {
-    ...cur,
-    players,
-    playerCount:list.length,
-    aliveCount:list.filter(p=>p.alive).length,
-    rev:(cur.rev||1)+1,
-    updated:mod.rtdb.serverTimestamp(),
-    actor:this.uid,
-    target:this.uid,
-    action:'join'
-   };
-  });
-  if(!res.committed)throw Error(failReason||'Could not join room.');
-  const room=res.snapshot.val();
-  const prev=this.state;
-  this.state=room;this.code=code;
-  this.watchRoomRtdb(code);
-  await this.syncPublicSummary(room);
-  this.hooks.onState?.(room,prev);
-  return room;
+   if(initial.netId!==this.netId){
+    throw Error('Nearby network only: connect all players to the same Wi-Fi or hotspot to join.');
+   }
+   if(initial.start>0&&!initial.players?.[this.uid]){
+    await mod.rtdb.remove(pubRef).catch(()=>{});
+    throw Error('Match already started. Create or join a waiting room.');
+   }
+   const name=cleanCallsign(this.p.callsign);
+   const gun=cleanGun(this.p.gun);
+   let failReason='';
+   const res=await mod.rtdb.runTransaction(roomRef,cur=>{
+    if(!cur||cur.winnerUid||this.now()-(cur.created||0)>ROOM_TTL_MS){failReason='Room not found or already closed.';return}
+    if(cur.netId!==this.netId){failReason='Nearby network only: connect all players to the same Wi-Fi or hotspot to join.';return}
+    const players=cur.players?{...cur.players}:{};
+    if(players[this.uid]){
+     const me={...players[this.uid],name,seen:mod.rtdb.serverTimestamp()};
+     if(!cur.start)me.gun=gun;
+     players[this.uid]=me;
+     return {...cur,players,rev:(cur.rev||1)+1,updated:mod.rtdb.serverTimestamp(),actor:this.uid,target:this.uid,action:'ping'};
+    }
+    if(cur.start>0){failReason='Match already started. Create or join a waiting room.';return}
+    const count=Object.keys(players).length;
+    if(count>=10){failReason='Room is full (10/10 players).';return}
+    const used=new Set(Object.values(players).map(p=>p.slot));
+    let slot=-1;
+    for(let i=0;i<10;i++){if(!used.has(i)){slot=i;break}}
+    if(slot<0){failReason='Room is full (10/10 players).';return}
+    players[this.uid]={
+     uid:this.uid,name,gun,slot,hp:100,alive:true,kills:0,deaths:0,
+     pill:1,stim:1,healAt:0,shot:0,seen:mod.rtdb.serverTimestamp(),ready:false
+    };
+    const list=Object.values(players);
+    return {
+     ...cur,
+     players,
+     playerCount:list.length,
+     aliveCount:list.filter(p=>p.alive).length,
+     rev:(cur.rev||1)+1,
+     updated:mod.rtdb.serverTimestamp(),
+     actor:this.uid,
+     target:this.uid,
+     action:'join'
+    };
+   });
+   if(!res.committed){
+    if(failReason==='Room not found or already closed.'||failReason.startsWith('Match already started')){
+     await mod.rtdb.remove(pubRef).catch(()=>{});
+    }
+    throw Error(failReason||'Could not join room.');
+   }
+   const room=res.snapshot.val();
+   const prev=this.state;
+   this.state=room;this.code=code;
+   this.watchRoomRtdb(code);
+   preUnsub?.();preUnsub=null;
+   await this.syncPublicSummary(room);
+   this.hooks.onState?.(room,prev);
+   return room;
+  }catch(e){
+   preUnsub?.();preUnsub=null;
+   const msg=String(e?.message||e||'');
+   if(/permission_denied|permission denied/i.test(msg)){
+    throw Error('Nearby network only: connect all players to the same Wi-Fi or hotspot to join.');
+   }
+   throw e;
+  }
  }
  sendAction(op,extra={}){
   if(!this.code)return false;
@@ -2630,7 +2681,7 @@ export class RoomClient{
     if(!Number.isFinite(lockAge)||lockAge<0||lockAge>450)return;
     const cat=Math.floor((me.gun||0)/6);
     const minInterval=interval[cat]??270;
-    if(now-(me.shot||0)<minInterval-20)return;
+    if(now-(me.shot||0)<minInterval)return;
     const dmg=damage[cat]??14;
     me.shot=mod.rtdb.serverTimestamp();
     me.seen=mod.rtdb.serverTimestamp();
@@ -2670,9 +2721,15 @@ export class RoomClient{
   if(res.committed){
    const val=res.snapshot.val();
    if(!val){
+    this.hostOnDisconnect?.cancel().catch(()=>{});this.hostOnDisconnect=null;
     await mod.rtdb.remove(mod.rtdb.ref(mod.db,'strikebeamV1/publicRooms/'+code)).catch(()=>{});
-   }else if(val.visibility==='public'&&(op==='leave'||op==='ready'||op==='start'||val.winnerUid)){
-    await this.syncPublicSummary(val);
+   }else{
+    if(op==='leave'&&!val.winnerUid&&val.hostUid!==uid){
+     this.hostOnDisconnect?.cancel().catch(()=>{});this.hostOnDisconnect=null;
+    }
+    if(val.visibility==='public'&&(op==='leave'||op==='ping'||op==='ready'||op==='start'||val.winnerUid)){
+     await this.syncPublicSummary(val);
+    }
    }
   }
  }
@@ -2857,7 +2914,9 @@ export function duelMenu(p,hooks,input=''){
  badge.id='camStatus';$('app').append(badge);
  let feed,opening=false;
  const visibilityChange=()=>{if(!started)feed?.getTracks().forEach(t=>t.enabled=!document.hidden)};
+ const onPageHide=()=>client?.close();
  document.addEventListener('visibilitychange',visibilityChange);
+ window.addEventListener('pagehide',onPageHide);
 
  function detach(){
   document.removeEventListener('visibilitychange',visibilityChange);
@@ -2881,6 +2940,7 @@ export function duelMenu(p,hooks,input=''){
  badge.onclick=preview;
 
  function cleanup(){
+  window.removeEventListener('pagehide',onPageHide);
   if(!started){detach();stopFeed(feed);feed=null}
   closed=true;match?.destroy();match=null;client?.close();client=null;
  }
@@ -3673,7 +3733,7 @@ function enter(user){
   syncUserProfile(P.callsign,isGoogle?'google':'guest');
   fetchNetworkInfo().then(info=>{if(info?.netId)syncNetworkPresence(info.netId)}).catch(()=>{});
  }
- if(inviteCode){const code=inviteCode;inviteCode=null;friends(code)}
+ if(inviteCode){const code=inviteCode;inviteCode=null;history.replaceState(null,'',location.pathname+location.search);friends(code)}
 }
 async function signOut(){
  try{await logout()}catch{}

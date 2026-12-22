@@ -132,6 +132,7 @@ function getPublicRoomsForNet(netId) {
       room.visibility === 'public' &&
       room.netId === netId &&
       !room.winnerUid &&
+      !room.start &&
       now - room.created < ROOM_TTL_MS &&
       Object.keys(room.players).length > 0
     ) {
@@ -196,6 +197,16 @@ function removePlayerFromRoom(client, op = 'leave') {
 
   const now = Date.now();
   const player = room.players[client.uid];
+
+  if (room.winnerUid) {
+    const anyLeft = Array.from(clients).some((c) => c.roomCode === code);
+    if (!anyLeft) {
+      rooms.delete(code);
+      broadcastPublicRooms(room.netId);
+    }
+    return;
+  }
+
   const live = room.start > 0 && now >= room.start;
   room.rev += 1;
   room.updated = now;
@@ -203,7 +214,7 @@ function removePlayerFromRoom(client, op = 'leave') {
   room.target = client.uid;
   room.action = op;
 
-  if (!live && !room.winnerUid) {
+  if (!live) {
     delete room.players[client.uid];
     const remaining = Object.keys(room.players);
     if (remaining.length === 0) {
@@ -215,9 +226,11 @@ function removePlayerFromRoom(client, op = 'leave') {
     if (room.hostUid === client.uid) {
       room.hostUid = remaining[0];
     }
-    // Check if remaining >= 2 and all remaining are ready
     const list = Object.values(room.players);
-    if (list.length >= 2 && list.every((p) => p.ready) && !room.start) {
+    if (room.start > 0 && list.length < 2) {
+      room.start = 0;
+      for (const p of list) p.ready = false;
+    } else if (list.length >= 2 && list.every((p) => p.ready) && !room.start) {
       room.start = now + 3500;
     }
     broadcastRoom(room);
@@ -229,7 +242,7 @@ function removePlayerFromRoom(client, op = 'leave') {
   player.alive = false;
   player.hp = 0;
   const alive = Object.values(room.players).filter((p) => p.alive);
-  if (alive.length <= 1 && !room.winnerUid) {
+  if (alive.length <= 1) {
     room.winnerUid = alive[0]?.uid || '__closed__';
   }
   broadcastRoom(room);
@@ -478,6 +491,10 @@ wss.on('connection', (ws, req) => {
 
       const existing = room.players[client.uid];
       if (!existing) {
+        if (room.start > 0) {
+          sendJson(ws, { type: 'room:error', message: 'Match already started. Create or join a waiting room.' });
+          return;
+        }
         if (Object.keys(room.players).length >= room.maxPlayers) {
           sendJson(ws, { type: 'room:error', message: 'Room is full (10/10 players).' });
           return;
@@ -650,7 +667,13 @@ setInterval(() => {
   }
 
   for (const [code, room] of rooms.entries()) {
-    if (now - room.created > ROOM_TTL_MS || Object.keys(room.players).length === 0) {
+    const anyConnected = Array.from(clients).some((c) => c.roomCode === code);
+    if (
+      now - room.created > ROOM_TTL_MS ||
+      Object.keys(room.players).length === 0 ||
+      (room.winnerUid && (!anyConnected || now - room.updated > 60000)) ||
+      (!anyConnected && now - room.updated > 120000)
+    ) {
       const netId = room.netId;
       rooms.delete(code);
       broadcastPublicRooms(netId);
