@@ -631,6 +631,76 @@ button:disabled{filter:saturate(.37);opacity:.54;cursor:default;pointer-events:n
  #hud .matchTitle{top:calc(var(--safe-t) + 47px)}
  #hud #lanPing{top:calc(var(--safe-t) + 10px);left:calc(var(--safe-l) + 54px);max-width:46vw;white-space:nowrap}
 }
+html[data-lan] #overlay{padding:max(5px,env(safe-area-inset-top)) max(8px,env(safe-area-inset-right)) max(5px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left));grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr);backdrop-filter:none;background:#020b17ed}
+.lanModal{width:min(100%,510px);max-width:100%;max-height:100%;padding:10px 15px 15px;border-radius:14px;background:linear-gradient(115deg,#132d47,#081827 78%);border-color:#385771}
+.lanModal .headline{flex:none;min-height:44px;padding:0 0 5px;margin:0}
+.lanModal .headline h2{font-size:clamp(22px,4.4vh,30px);line-height:1}
+.lanModal .headline button{width:44px;height:44px;display:grid;place-items:center}
+.lanModal .modalbody{min-height:0;min-width:0;padding:10px 0 0;margin:0;overflow-x:hidden;touch-action:pan-y;scrollbar-width:thin}
+#lan,#lan .kitBox,#lan .roomActions,#lanManual,#pairActions,#lanExchange,#lanOutput,#lanDecision,#lanNetwork{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;align-content:center}
+#lan *,#lan{min-width:0;box-sizing:border-box}
+#lan .lhActions{grid-template-columns:repeat(2,minmax(0,1fr))}
+#lan .lhActions button,#lan button{font:17px/1.05 Head;padding:8px 5px;letter-spacing:.025em;white-space:normal;border-radius:8px}
+#lan .panel{background:#173652;color:#e3f2ff;border:1px solid #385b78}
+#lan label{display:grid;gap:4px;font:600 13px/1.15 system-ui;color:#afc7dc}
+#lan select,#lan input:not([type=checkbox]){height:44px;border-radius:7px;padding:6px 8px}
+#lan .wifiMeta{display:flex;align-items:center;gap:7px;font:600 12px/1.2 system-ui;color:#72e7d2}
+#lan .wifiMeta i{width:3px;height:3px;border-radius:50%;background:#5d899c}
+#lan .teamChoice,#lanNetwork label{display:flex;align-items:center;gap:8px;min-height:44px;color:white;font-size:14px}
+#lan input[type=checkbox]{width:21px;height:21px;accent-color:#ffce47;flex:none;margin:0}
+#lan small{font:13px/1.35 system-ui;text-transform:none;letter-spacing:0;color:#b7cfe3}
+#lan .teamChoice small{margin-left:auto;font-size:12px}
+#lan summary{min-height:44px;display:list-item;padding:12px 0;font:600 14px/20px system-ui;text-transform:none;letter-spacing:0}
+#lan details[open]{padding-bottom:10px}
+#lanStatus{margin:0;font-size:13px;line-height:1.4}
+#lanStatus:empty,#lanList:empty{display:none}
+#lan .lhHead{gap:8px;flex-wrap:wrap;font-size:17px}
+#lan .lhList{max-height:33dvh}
+#lan .rosterItem b{color:#66ecc6}
+#lan:has(#lanManual:not([hidden])):has(#lanExchange:not([hidden]))>:not(#lanExchange),#lan:has(#lanDecision:not([hidden]))>:not(#lanExchange),#lanManual:not([hidden])~#lanCancel,#lanExchange:has(#lanDecision:not([hidden])) #lanManual,#lanExchange:has(#lanDecision:not([hidden])) #lanCancel{display:none}
+#lan #lanManual:has(#lanOutput[hidden]) #copyGroup,#lan #lanManual.guestSide:has(#lanOutput:not([hidden])) :is(#pasteGroup,#lanScan),#lan #lanManual:has(#scanView:not([hidden])) :is(#lanOutput,#manualCode,#pairHint),#lan #lanOutput:has(#lanQR[hidden]){display:none}
+#lan #zoomCode,#lan #closeZoom{border:0;padding:0;background:transparent;display:block;height:auto;min-height:0;box-shadow:none;margin:auto}
+#lan #lanQR,#lan #scanView{display:block;margin:auto;width:min(100%,39dvh,330px);height:auto;max-width:100%;aspect-ratio:1;object-fit:contain;border-radius:7px}
+#lan #scanView{background:#020912}
+#lan #pairActions strong,#lanName{font:22px/1.1 Head;color:white;margin:0}
+#lan #pairActions{gap:7px}
+#lan #manualCode{background:#081728}
+#lan #backExchange,#lan #lanExit{color:#aecae0;background:transparent;border-color:#354c62}
+#lan #zoomCode:active{opacity:.85}
+#lan #qrZoom{position:fixed;inset:0;margin:auto;width:100vw;height:100dvh;max-width:none;max-height:none;background:#020915;border:none;padding:0}
+#lan #qrZoom[open]{display:grid;place-items:center}
+#lan #bigCode{display:block;image-rendering:pixelated;width:min(97vw,97dvh);height:auto;margin:auto}
+#lan #qrZoom::backdrop{background:#020915}
+#lan #lanDecision{padding:12px}
+@media(orientation:landscape) and (min-width:520px){
+ .lanModal{width:min(94vw,740px);padding:4px 16px 12px}
+ .lanModal .headline{padding:0}
+ .lanModal .modalbody{padding-top:8px}
+ #lan.roomSetup{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:18px;align-items:start}
+ #lan .roomActions{gap:9px}
+ #lan .kitBox{padding-right:16px;border-right:1px solid #365169}
+ #lan .lhActions button{font-size:16px}
+ #lan #lanManual:has(#lanOutput:not([hidden])):has(#lanQR:not([hidden])),#lan #lanManual:has(#scanView:not([hidden])){grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;align-items:start}
+ #lan #lanQR,#lan #scanView{width:min(100%,calc(100dvh - 90px),320px)}
+ #lan #pairActions{align-self:center}
+ #lan .lhList{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #lan .rosterItem span{overflow-wrap:anywhere}
+ #lan #lanDecision{padding:12px 8%}
+}
+@media(max-height:345px){
+ #lan #pairActions{gap:5px}
+ #lan #pairActions strong{font-size:19px}
+ #lan #pairActions small{font-size:12px}
+ #lan .lhList{max-height:23dvh}
+}
+.lite #motes,.lite .haze{display:none}
+.lite #overlay,.lite #hud *,.lite #menu *{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+.lite #spin,.lite .bay,.lite .floor,html[data-lan] #lobby *{animation-play-state:paused!important}
+
+@media(max-height:290px) and (orientation:landscape){
+ #lan #pairHint{display:none}
+ #lan .lhActions button{font-size:15px}
+}
 #lan [hidden]{display:none!important}
 </style></head><body>
 <style>
@@ -674,7 +744,7 @@ body:has(#loginScreen:not([hidden])) #faultAlert{top:calc(48px + env(safe-area-i
  function report(area,e,where=''){
   try{
    const msg=clean([e?.code,e?.message||String(e||'Unknown error'),where,e?.stack?.split?.('\n').slice(1,4).join('\n')].filter(Boolean).join(' '));
-   const info='v4.2.0 · '+area+' · '+(navigator.onLine?'online':'offline')+' · '+innerWidth+'×'+innerHeight;
+   const info='v4.3.0 · '+area+' · '+(navigator.onLine?'online':'offline')+' · '+innerWidth+'×'+innerHeight;
    const last=rows[0],now=Date.now(),repeat=last?.msg===msg&&last.info===info&&now-Date.parse(last.time)<10000;
    if(repeat)last.count++;else rows.unshift({msg,info,count:1});
    rows[0].time=new Date(now).toISOString();rows.length=Math.min(rows.length,40);save();
@@ -871,6 +941,8 @@ export function buildStats(g,k=starter(g)){
  time:+(g.time*[1,1.05,1.26,.7][a]).toFixed(2),acc:Math.min(100,g.acc+(m===2?5:0)+[0,0,6,9][h]+[0,-4,0,8][b]),
  kick:g.kick*[1,.75,1,1.1][m]*(h===1?.7:1)*[1,1.15,.85][t],zoom:[1.2,1.5,2,3][s],laser:h===3,silenced:m===2};
 }
+export const lightMode=q=>q==='Low'||(q==='Auto'&&typeof navigator!=='undefined'&&
+ ((navigator.deviceMemory||16)<=4||(navigator.hardwareConcurrency||12)<=4));
 export function newPlayer(){
  return {gun:0,mode:0,balance:50,mods:{},owned:[],xp:0,mastery:{},matches:0,kills:0,crits:0,bestCombo:0,best:[0],wins:0,duelWins:0,duelMatches:0,duelKills:0,records:[],callsign:'Ranger',awards:[],options:{sound:true,haptics:true,gyro:true,assist:true,speed:1,quality:'Auto'}};
 }
@@ -1999,7 +2071,7 @@ import {Vector3,Euler,Quaternion} from './lib/three.module.min.js';
 import {I} from './icons.js';
 import {Simulation,clamp,delta} from './sim.js';
 import {View,reticle} from './view.js';
-import {clock,MODES,format,GUNS,starter} from './catalog.js';
+import {clock,MODES,format,GUNS,starter,lightMode} from './catalog.js';
 import {audio} from './sound.js';
 export {audio};
 const $=id=>document.getElementById(id);
@@ -2052,6 +2124,7 @@ function textAt(ctx,text,x,y,size,color){
 const MAX_PARTICLES=96,MAX_POPUPS=24;
 export class Battle{
  constructor(p,ar,hooks){
+  if(lightMode(p.options.quality))p={...p,options:{...p.options,quality:'Low'}};
   this.p=p;this.requested=ar;this.hooks=hooks;this.s=new Simulation(p,(k,d)=>this.event(k,d));
   this.keys=new Set();this.held=new Map();this.events=new AbortController();
   // Fixed-capacity object pools eliminate per-frame GC spikes on low-end Android.
@@ -2203,7 +2276,8 @@ export class Battle{
   }
   try{
    if(!navigator.mediaDevices?.getUserMedia)throw Error('unsupported');
-   const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:960},height:{ideal:540},frameRate:{ideal:30,max:30}},audio:false});
+   const low=this.p.options.quality==='Low';
+   const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:low?640:960},height:{ideal:low?360:540},frameRate:{ideal:low?24:30,max:low?24:30}},audio:false});
    if(this.dead||!this.requested){stream.getTracks().forEach(t=>t.stop());return}
    this.stream=stream;this.camera.srcObject=stream;this.camera.hidden=false;
    await this.camera.play();
@@ -2266,7 +2340,7 @@ export class Battle{
  sizing(){
   const w=$('match').clientWidth,h=$('match').clientHeight;if(!w||!h)return;
   const quality=this.p.options.quality;
-  const baseR=Math.min(devicePixelRatio||1,quality==='Low'?1:quality==='High'?2:quality==='Medium'?1.25:1.05,Math.sqrt(2400000/(w*h)));
+  const baseR=Math.min(devicePixelRatio||1,quality==='Low'?.85:quality==='High'?2:quality==='Medium'?1.25:1.05,Math.sqrt((quality==='Low'?360000:2400000)/(w*h)));
   const r=quality==='Low'?baseR:Math.max(.68,baseR*this.drs);
   for(const ctx of [this.world,this.ctx]){ctx.canvas.width=Math.round(w*r);ctx.canvas.height=Math.round(h*r);ctx.setTransform(r,0,0,r,0,0)}
   this.s.size(w,h);this.view?.size(w,h,r);
@@ -2459,6 +2533,7 @@ export class Battle{
   this.frame=requestAnimationFrame(this.loop);
   if(this.paused||this.editingHud)return;
   const rawMs=now-this.last;
+  if(this.p.options.quality==='Low'&&rawMs<31&&!this.triggerJustPressed)return;
   const s=this.s,dt=clamp(rawMs/1000,.0005,.06);this.last=now;
   // Rolling frame-time monitor for Dynamic Resolution Scaling on low-end/mid-range Android.
   if(this.p.options.quality==='Auto'&&rawMs>4&&rawMs<120){
@@ -2621,7 +2696,7 @@ export const slots=Array.from({length:10},(_,i)=>'p'+i);
 export const people=s=>slots.filter(k=>s[k]?.uid&&s[k].uid!=='-');
 export const alive=s=>people(s).filter(k=>s[k].hp>0);
 export const seat=(s,uid)=>people(s).find(k=>s[k].uid===uid);
-export const VERSION='4.2.0';
+export const VERSION='4.3.0';
 export const weapons=[30,1640,28,2050,36,1850,32,1400,27,1680,32,1920,38,1350,44,1580,48,1880,32,1100,30,1520,39,1650,8,2000,6,1800,12,2450,8,2350,10,2180,5,1720,6,2200,14,2050,5,2850,9,2170,21,1750,7,2470,17,1020,6,1670,24,1280,12,1260,5,1590,15,1100,75,3340,120,3840,10,2680,80,3440,100,3690,14,2920];
 const gunOK=g=>Number.isInteger(g)&&g>=0&&g<36;
 const clean=(v,n)=>String(v||'').replace(/[^a-zA-Z0-9 _-]/g,'').trim().slice(0,n)||'Ranger';
@@ -3398,7 +3473,7 @@ import {medicines,medState,pulseHeal} from './meds.js';
 const $=id=>document.getElementById(id);
 const text=(id,value)=>{const el=$(id);if(el&&el.textContent!==String(value))el.textContent=value};
 const esc=s=>String(s||'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
-const requestRear=(facing='environment')=>navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:facing},width:{ideal:960},height:{ideal:540},frameRate:{ideal:30,max:30}},audio:false});
+const requestRear=(facing='environment',low=false)=>navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:facing},width:{ideal:low?640:960},height:{ideal:low?360:540},frameRate:{ideal:low?24:30,max:low?24:30}},audio:false});
 const stopFeed=stream=>stream?.getTracks().forEach(track=>track.stop());
 
 export function duelMenu(p,hooks,input=''){
@@ -3773,7 +3848,7 @@ export class DuelBattle extends Battle{
   await Promise.resolve();if(this.dead)return;
   try{
    if(!navigator.mediaDevices?.getUserMedia)throw Error();
-   const stream=this.stream?.getVideoTracks().some(t=>t.readyState==='live')?this.stream:await requestRear(this.facing);
+   const stream=this.stream?.getVideoTracks().some(t=>t.readyState==='live')?this.stream:await requestRear(this.facing,this.p.options.quality==='Low');
    if(this.dead){stream.getTracks().forEach(t=>t.stop());return}
    this.stream=stream;this.camera.srcObject=stream;this.camera.hidden=false;
    await this.camera.play();if(this.dead)return;
@@ -4294,7 +4369,7 @@ export function localHostMenu(player,hooks){
 import {localHostMenu} from './localHost.js';
 import {APP_VERSION,checkFirebaseConfigured,checkServerVersion,prepareLogin,guestLogin,googleLogin,logout,watchFirebaseVersion,syncUserProfile} from './rooms.js';
 let duel,localHost,playerType='',deferredInstall=null,swReg=null,updateRequired=false;
-import {GUNS,CATEGORIES,FILTERS,SKINS,SLOTS,starter,buildStats,newPlayer,LEVEL,format,MODES,missions,cost,trainingCredits,liveCredits} from './catalog.js';
+import {lightMode,GUNS,CATEGORIES,FILTERS,SKINS,SLOTS,starter,buildStats,newPlayer,LEVEL,format,MODES,missions,cost,trainingCredits,liveCredits} from './catalog.js';
 import {I} from './icons.js';
 import {weapon} from './models.js';
 import {render} from './raster.js';
@@ -4445,10 +4520,10 @@ function queue(){
  if(raf)return;raf=requestAnimationFrame(()=>{raf=0;
   if(page==='career'||$('lobby').hidden)return;
   if(!model)model=weapon(G(),equipped());
-  const can=$('gun'),box=$('spin').getBoundingClientRect(),ratio=Math.min(drag?1:2,devicePixelRatio*1.32,(drag?704:1750)/box.width);
+  const lite=lightMode(P.options.quality),can=$('gun'),box=$('spin').getBoundingClientRect(),ratio=Math.min(lite?1:drag?1:2,devicePixelRatio*1.32,(lite?(drag?384:760):drag?704:1750)/box.width);
   if(box.width<10)return;
   const w=Math.floor(box.width*ratio),h=Math.floor(box.height*ratio);
-  const pixels=render(model,w,h,{yaw,pitch,roll,scale:.957,quality:!drag});
+  const pixels=render(model,w,h,{yaw,pitch,roll,scale:.957,quality:!drag&&!lite});
   can.width=w;can.height=h;can.getContext('2d').putImageData(new ImageData(pixels,w,h),0,0);
   can.hidden=false;$('first').hidden=true;
  });
@@ -4492,6 +4567,7 @@ function career(){
  <div class="records"><h3>Top Training Runs</h3>${!rec.length?`<p>Complete a Solo Training session to record your score here.</p><button class="primary" data-do="home">Lobby</button>`:rec.slice(0,6).map((r,i)=>`<div><em>${pad(i+1)}</em>Solo Training<small>${GUNS[r.gun].name}</small><b>${format(r.score)}</b></div>`).join('')}</div></div>`;
 }
 function paint(reset=true){
+ document.documentElement.classList.toggle('lite',lightMode(P.options.quality));
  $('lobby').className=page;header();
  ({home,armory,smith,career})[page]();
  showModel(reset);
@@ -4499,7 +4575,7 @@ function paint(reset=true){
 function popup(title,content,id,wide=false){
  dialog=id;
  $('overlay').hidden=false;
- $('overlay').innerHTML=`<div role="dialog" aria-modal="true" aria-label="${title}" class="modal ${wide?'wide':''}"><div class="headline"><h2>${title}</h2>${id==='result'?'':iconBtn(id==='pause'?'resume':'close','close','Close')}</div><div class="modalbody scroll">${content}</div></div>`;
+ $('overlay').innerHTML=`<div role="dialog" aria-modal="true" aria-label="${title}" class="modal ${id==='lan'?'lanModal':''} ${wide?'wide':''}"><div class="headline"><h2>${title}</h2>${id==='result'?'':iconBtn(id==='pause'?'resume':'close','close','Close')}</div><div class="modalbody scroll">${content}</div></div>`;
 }
 function rewards(){
  popup('Challenges',`<div class="row purse">Available credits ${coins(P.balance)}</div>${missions.map(([n,d,k,goal,pr],i)=>`<div class="row"><div><strong>${n}</strong><small>${d} · ${Math.min(goal,P[k]||0)}/${goal}</small></div>${P.awards.includes(i)?I('check'):(P[k]||0)>=goal?`<button data-do="claim" class="primary" data-n="${i}">Claim ${coins(pr)}</button>`:coins(pr)}</div>`).join('')}<p>Earn credits in Live Shooting & Solo Training. Unlocks work across all 36 weapons.</p>`,'rewards');
@@ -4509,7 +4585,7 @@ function settings(){
  popup('Settings',`<button class="row" data-do="errors">Errors <b>View &amp; copy ›</b></button><label class="row">Callsign<input id="callsign" type="text" maxlength="14" value="${esc(P.callsign)}" autocomplete="off"></label>
  ${[['sound','Sound effects'],['haptics','Vibration'],['gyro','Motion aim in AR'],['assist','Aim assist']].map(([k,n])=>`<button class="row toggle ${o[k]?'on':''}" data-do="option" data-opt="${k}" aria-pressed="${o[k]}">${n}<span class="switch"></span></button>`).join('')}
  <label class="row">Aim speed<input id="sensitivity" type="range" min=".4" max="2" step=".1" value="${o.speed}"></label>
- <button class="row" data-do="quality">Graphics <b>${o.quality}</b></button>
+ <button class="row" data-do="quality">Graphics <b>${o.quality==='Auto'&&lightMode(o.quality)?'Auto · Low':o.quality}</b></button>
  ${canInstall()?`<button class="row" data-do="installApp">Install Mobile App ${I('download')}</button>`:''}
  ${playerType==='Guest'?`<button class="row" data-do="linkgoogle">Sign in with Google <b>Upgrade</b></button>`:''}
  <button class="row" data-do="logout">Switch Account <b>${playerType}</b></button>
@@ -4609,7 +4685,7 @@ function activate(a,n,b){
  case 'option':{
   const k=b.dataset.opt;P.options[k]=!P.options[k];b.classList.toggle('on',P.options[k]);b.setAttribute('aria-pressed',P.options[k]);persist();break;
  }
- case 'quality':P.options.quality=({'Auto':'Low','Low':'Medium','Medium':'High','High':'Auto'})[P.options.quality];b.querySelector('b').textContent=P.options.quality;persist();break;
+ case 'quality':P.options.quality=({'Auto':'Low','Low':'Medium','Medium':'High','High':'Auto'})[P.options.quality];b.querySelector('b').textContent=P.options.quality==='Auto'&&lightMode(P.options.quality)?'Auto · Low':P.options.quality;document.documentElement.classList.toggle('lite',lightMode(P.options.quality));persist();break;
  case 'leave':quit();break;
  case 'hudedit':close();session?.resume();session?.openHudEditor(true);break;
  case 'resume':close();session?.resume();break;
@@ -4624,6 +4700,7 @@ document.addEventListener('click',e=>{
 document.addEventListener('keydown',e=>{
  if(updateRequired||!playerType||e.target.matches('input,select')||e.repeat)return;
  if(duel){if(e.key==='Escape'){if(dialog==='duelExit')close();else duel.escape()}return}
+ if($('qrZoom')?.open)return;
  if(localHost){if(e.key==='Escape'){localHost.exit();localHost=null}return}
  if(e.key==='Escape'){
   if(dialog==='pause')activate('resume');else if(dialog==='result')quit();else if(dialog)close();else if(session)session.pause();else if(page==='smith')activate('back');else go('home');

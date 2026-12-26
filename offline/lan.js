@@ -23,7 +23,8 @@ export function localMenu(P,{popup,close,toast,quit,DuelBattle,GUNS,liveCredits}
  const status=t=>{if($('lanStatus'))$('lanStatus').textContent=t};
  const send=(p,m)=>wire(p?.events,m);
  const multicast=m=>{for(const p of peers.values())send(p,m)};
- const stopScan=()=>{scanning?.getTracks().forEach(t=>t.stop());scanning=null;if($('scanView'))$('scanView').hidden=true};
+ let scanGeneration=0;
+ const stopScan=()=>{scanGeneration++;scanning?.getTracks().forEach(t=>t.stop());scanning=null;if($('scanView')){$('scanView').hidden=true;$('scanView').srcObject=null;$('lanScan').textContent=host?'Scan answer':'Scan QR'}};
  let socket,short='',automatic=false,listed=false,request=false;
  function signal(m){if(socket?.readyState===1)socket.send(JSON.stringify(m))}
  function unlink(){const old=socket;socket=null;old?.close()}
@@ -90,7 +91,7 @@ export function localMenu(P,{popup,close,toast,quit,DuelBattle,GUNS,liveCredits}
 
  function disconnect(){pending?.destroy();up?.destroy();for(const p of peers.values())p.destroy();peers.clear()}
  function dispose(){
-  unlink();stopScan();clearInterval(tick);clearInterval(settle);timers.abort();battle?.destroy();battle=null;
+  unlink();stopScan();clearInterval(tick);clearTimeout(settle);timers.abort();battle?.destroy();battle=null;
   $('match').hidden=true;
  }
  function exit(){
@@ -123,11 +124,21 @@ export function localMenu(P,{popup,close,toast,quit,DuelBattle,GUNS,liveCredits}
   }
  };
  function reject(op){battle?.onAck({type:'shot:reject',op})}
+ // Wake only for a pending damage batch, preserving the 80 ms simultaneous-hit window.
+ function settleHits(){
+  settle=null;
+  if(ended||closed||!round.batch.length)return;
+  round.flush(stamp(),publish);
+  if(round.batch.length&&!ended)scheduleHits();
+ }
+ function scheduleHits(){
+  if(!settle&&round.batch.length)settle=setTimeout(settleHits,Math.max(1,round.batch[0].at+80-stamp()));
+ }
  function action(id,m){
   if(!round||ended||closed)return;
   const now=stamp();round.flush(now,publish);
   if(!round.act(id,m,now)){if(id===me)reject(m.op);else send(peers.get(id),{k:'reject',op:m.op});return}
-  publish();
+  scheduleHits();publish();
  }
  function publish(){
   if(ended||closed)return;
@@ -252,16 +263,22 @@ export function localMenu(P,{popup,close,toast,quit,DuelBattle,GUNS,liveCredits}
 
 
  function resetExchange(){
-  stopScan();output='';if($('lanText'))$('lanText').value='';
+  stopScan();$('qrZoom')?.close();if($('manualCode'))$('manualCode').open=false;output='';if($('lanText'))$('lanText').value='';
   if($('lanExchange')){$('lanExchange').hidden=true;$('lanDecision').hidden=true;$('lanOutput').hidden=true;$('lanInput').value=''}
  }
  async function showCode(code){
   if(closed||!$('lanExchange'))return;
+  if(!host){$('pairActions').querySelector('strong').textContent='Show this answer';$('pairHint').textContent='The host scans this QR and approves you. Tap the QR to enlarge.'}
   output=code;$('lanExchange').hidden=false;$('lanOutput').hidden=false;$('lanText').value=code;
   $('lanQR').hidden=false;
-  try{await QR.toCanvas($('lanQR'),code,{errorCorrectionLevel:'L',width:500,margin:4})}
-  catch{$('lanQR').hidden=true;status('Use Copy code for this larger connection.')}
-  $('lanOutput').scrollIntoView({block:'nearest'});
+  const canvas=$('lanQR');
+  try{
+   await QR.toCanvas(canvas,code,{errorCorrectionLevel:'L',scale:6,margin:4});
+   // The renderer sets both CSS dimensions to its bitmap size. Leave layout to the viewport.
+   canvas.style.removeProperty('width');canvas.style.removeProperty('height');
+  }
+  catch{canvas.hidden=true;status('Use Copy code for this larger connection.')}
+  if($('lanExchange')&&output===code){$('lanExchange').closest('.modalbody').scrollTop=0;$('manualCode').open=$('lanQR').hidden}
  }
  function fail(e){status(e.message||'Invalid code');toast(e.message||'Try again')}
  function bind(id,fn){
@@ -281,7 +298,7 @@ export function localMenu(P,{popup,close,toast,quit,DuelBattle,GUNS,liveCredits}
   if(host){
    if(!pending||pending.player||m.room!==room||m.nonce!==pending.nonce)throw Error('Answer does not match the current offer.');
    if(m.device===device||[...peers.values()].some(p=>p.device===m.device)||roster.some(p=>p.name.toLowerCase()===m.player.name.toLowerCase()))throw Error('Duplicate player. Use another device and a unique callsign.');
-   $('lanDecision').hidden=false;$('lanName').textContent=m.player.name+' wants to join';
+   $('qrZoom')?.close();$('lanDecision').hidden=false;$('lanName').textContent=m.player.name+' wants to join';
    $('lanDecision').scrollIntoView({block:'nearest'});
    bind('approve',async()=>{
     if(!pending||pending.player||m.nonce!==pending.nonce||peers.size>=9||round)return;
@@ -304,19 +321,23 @@ export function localMenu(P,{popup,close,toast,quit,DuelBattle,GUNS,liveCredits}
   if(request){signal({k:'cancel'});request=false}
   if(host){if(pending?.player)peers.delete(pending.player.uid);pending?.destroy();pending=null;stateList()}
   else{up?.destroy();up=null;room=''}
-  resetExchange();if(!host){me='';$('lanExchange').hidden=false;retryJoin()}
+  resetExchange();if(!host){$('pairActions').querySelector('strong').textContent='Scan the host QR';$('pairHint').textContent='Point your camera at the host’s screen.';me='';$('lanExchange').hidden=false;retryJoin()}
   status(host?'Ready to add a player':'Import the host offer');
  }
  async function scan(){
   if(scanning){stopScan();return}
+  $('manualCode').open=false;
+  const generation=++scanGeneration;
   const video=$('scanView'),canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});
   const track=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280}},audio:false});
-  if(closed||ended||!video.isConnected){track.getTracks().forEach(t=>t.stop());return}
-  scanning=track;video.srcObject=track;video.hidden=false;try{await video.play()}catch(e){stopScan();throw e}video.scrollIntoView({block:'nearest'});
+  if(generation!==scanGeneration||closed||ended||!video.isConnected||$('lanExchange').hidden||!$('lanDecision').hidden){track.getTracks().forEach(t=>t.stop());return}
+  scanning=track;$('lanScan').textContent='Stop camera';video.srcObject=track;video.hidden=false;try{await video.play()}catch(e){stopScan();throw e}video.scrollIntoView({block:'nearest'});
   const poll=async()=>{
    if(scanning!==track)return;
    if(video.videoWidth){
-    const w=canvas.width=Math.min(850,video.videoWidth),h=canvas.height=Math.round(w*video.videoHeight/video.videoWidth);
+    const scale=Math.min(1,850/Math.max(video.videoWidth,video.videoHeight));
+    const w=Math.round(video.videoWidth*scale),h=Math.round(video.videoHeight*scale);
+    if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}
     ctx.drawImage(video,0,0,w,h);
     const found=jsQR(ctx.getImageData(0,0,w,h).data,w,h,{inversionAttempts:'dontInvert'});
     if(found?.data?.startsWith('SB4.')){stopScan();await imported(found.data).catch(fail);return}
@@ -338,22 +359,39 @@ export function localMenu(P,{popup,close,toast,quit,DuelBattle,GUNS,liveCredits}
   teams=$('lanTeams').checked;host=isHost;
   if(host){room=uid();me=uid();self.uid=me;self.online=true;roster=[self]}
   if(!automatic)unlink();
-  popup(host?'Host local game':'Join local game',`<div class="localHostUi" id="lan">
+  popup(host?'Host room':'Join room',`<div class="localHostUi" id="lan">
    <div class="lhHead"><b id="lanInfo"></b><small id="lanRTT">RTT pending</small></div>
    <div id="lanList" class="lhList"></div>
    ${host?'<div class="lhActions"><button id="lanOffer" class="panel">Add player</button><button id="lanStart" class="primary">Start match</button></div>':''}
    <p id="lanStatus" role="status"></p>
    <section id="lanExchange" ${host||automatic?'hidden':''}>
-    <div id="lanManual" ${automatic?'hidden':''}><div id="lanOutput" hidden><canvas id="lanQR"></canvas><textarea id="lanText" aria-label="Outgoing code" readonly></textarea><button id="lanCopy" class="panel">Copy code</button></div>
-    <video id="scanView" autoplay playsinline muted hidden></video>
-    <textarea id="lanInput" aria-label="Incoming code" placeholder="Paste ${host?'answer':'offer'} here" autocapitalize="none" spellcheck="false"></textarea>
-    <div class="lhActions"><button class="panel" id="lanScan">Scan / stop</button><button class="primary" id="lanImport">Import ${host?'answer':'offer'}</button></div>
-    </div><div id="lanDecision" hidden><h3 id="lanName"></h3><div class="lhActions"><button id="approve" class="primary">Approve</button><button id="deny" class="panel">Reject</button></div></div>
+    <div id="lanManual" class="${host?'hostSide':'guestSide'}" ${automatic?'hidden':''}>
+     <div id="lanOutput" hidden><button id="zoomCode" aria-label="Enlarge QR code"><canvas id="lanQR"></canvas></button></div>
+     <video id="scanView" autoplay playsinline muted hidden></video>
+     <div id="pairActions">
+      <strong>${host?'Show your QR':'Scan the host QR'}</strong>
+      <small id="pairHint">${host?'Tap to enlarge. Scan your friend’s answer next.':'Point your camera at the host’s screen.'}</small>
+      <button class="primary" id="lanScan">${host?'Scan answer':'Scan QR'}</button>
+      <details id="manualCode"><summary>Use a code instead</summary>
+       <div id="copyGroup"><textarea id="lanText" aria-label="Outgoing code" readonly></textarea><button id="lanCopy" class="panel">Copy code</button></div>
+       <div id="pasteGroup"><textarea id="lanInput" aria-label="Incoming code" placeholder="Paste ${host?'answer':'offer'} here" autocapitalize="none" spellcheck="false"></textarea>
+       <button class="primary" id="lanImport">Import ${host?'answer':'offer'}</button></div>
+      </details>
+      <button id="backExchange" class="panel">${host?'Back to room':'Cancel'}</button>
+     </div>
+    </div><dialog id="qrZoom" aria-label="QR code"><button id="closeZoom" aria-label="Close full screen QR"><canvas id="bigCode"></canvas></button></dialog><div id="lanDecision" hidden><h3 id="lanName"></h3><div class="lhActions"><button id="approve" class="primary">Approve</button><button id="deny" class="panel">Reject</button></div></div>
     <button id="lanCancel" class="panel">Cancel exchange</button>
    </section>
    <input id="lanFix" aria-label="Correct room code" maxlength="8" hidden><button id="lanRetry" hidden class="primary">Retry join</button><button id="lanExit" class="panel">Disconnect</button>
   </div>`,'lan');
   status(host?'Add one guest at a time. Teams need an even count.':'Scan or paste the host offer.');
+  $('manualCode').ontoggle=()=>{if($('manualCode')?.open)$('manualCode').scrollIntoView({block:'nearest'})};
+  bind('backExchange',()=>{if(!host&&!up)exit();else cancel()});
+  bind('zoomCode',()=>{
+   const src=$('lanQR'),big=$('bigCode');big.width=src.width;big.height=src.height;big.getContext('2d').drawImage(src,0,0);
+   $('qrZoom').showModal();
+  });
+  $('qrZoom').onclick=()=>$('qrZoom').close();
   bind('lanExit',exit);bind('lanImport',()=>imported($('lanInput').value));bind('lanScan',scan);
   bind('lanCancel',cancel);bind('lanCopy',async()=>{try{await navigator.clipboard.writeText(output);toast('Code copied')}catch{$('lanText').select();toast('Copy the selected code')}});
   if(host){
@@ -361,7 +399,7 @@ export function localMenu(P,{popup,close,toast,quit,DuelBattle,GUNS,liveCredits}
    bind('lanStart',()=>{
     if(round||pending||roster.some(x=>!x.online))return;
     unlink();round=new Round(create(room,roster,teams,stamp()));
-    publish();settle=setInterval(()=>round.flush(stamp(),publish),20);
+    publish();
    });
   }
   bind('lanRetry',()=>{const code=$('lanFix').value.trim().toUpperCase();if(!/^[A-F0-9]{8}$/.test(code))throw Error('Check room code.');short=code;joinCode()});
@@ -374,13 +412,13 @@ export function localMenu(P,{popup,close,toast,quit,DuelBattle,GUNS,liveCredits}
  const kit={name:P.callsign,gun:P.gun,spare:P.gun===24?0:24};
  try{const old=JSON.parse(localStorage.getItem('sb.lan.kit'));if(profileOK(old))Object.assign(kit,old)}catch{}
  const choices=id=>GUNS.map(g=>`<option value="${g.id}" ${g.id===id?'selected':''}>${g.name}</option>`).join('');
- popup('Local Wi-Fi · Rooms',`<div id="lan" class="localHostUi">
- <div class="lhWarn">500 HP · 2–10 players · Same Wi-Fi or hotspot · Pair by QR without a server.</div>
+ popup('Match setup',`<div id="lan" class="localHostUi roomSetup">
+ <div class="kitBox"><div class="wifiMeta">Same Wi-Fi <i></i> 2–10 players <i></i> 500 HP</div>
  <label>Callsign <input maxlength="14" id="lanCall"></label>
  <div class="kit"><label>Primary<select id="lanPrimary">${choices(kit.gun)}</select></label><label>Backup<select id="lanBackup">${choices(kit.spare)}</select></label></div>
- <label><input type="checkbox" id="lanTeams"> Host teams · otherwise free-for-all</label>
+ </div><div class="roomActions"><label class="teamChoice"><input type="checkbox" id="lanTeams"><span>Team mode</span><small>Off = free-for-all</small></label>
  <div class="lhActions"><button class="primary" id="lanHost">Create room</button><button class="panel" id="lanJoin">Join by QR</button></div>
- <details id="lanDirectory"><summary>Public rooms &amp; join by code</summary>
+ <details id="lanDirectory"><summary>Public rooms &amp; codes</summary>
  <small>Requires a local Strikebeam server on your Wi-Fi. Use its address and port.</small>
  <div class="lhActions"><input aria-label="LAN address" id="lanAddress" placeholder="192.168.1.5:8443" autocapitalize="none"><button class="panel" id="lanConnect">Connect</button></div>
  <div id="lanNetwork" hidden>
@@ -388,11 +426,12 @@ export function localMenu(P,{popup,close,toast,quit,DuelBattle,GUNS,liveCredits}
  <div class="lhActions"><input id="lanCode" placeholder="8-character code" maxlength="8" aria-label="Room code"><button id="lanByCode" class="primary">Join code</button></div>
  <h3>Public rooms</h3><div id="lanRooms" class="lhActions"></div>
  </div></details>
- <p id="lanStatus"></p><small>${balance()} local credits this session · winner only. Wear distinct shirts and pair each opponent before firing.</small>
+ <p id="lanStatus" role="status"></p></div>
  </div>`,'lan');
  $('lanCall').value=kit.name;
  bind('lanConnect',connect);
  bind('lanByCode',()=>{const c=$('lanCode').value.trim().toUpperCase();if(!c)throw Error('Enter the room code.');setup(false,c)});
+ $('lanDirectory').ontoggle=()=>{if($('lanDirectory')?.open)$('lanDirectory').scrollIntoView({block:'nearest'})};
  if(location.port==='8443'){
   $('lanAddress').value=location.host;$('lanDirectory').open=true;connect();
  }

@@ -78,3 +78,14 @@ trainer.healCooldown=0;assert.equal(trainer.heal('stim'),100);assert.equal(train
 assert.equal(new Set(GUNS.map(g=>g.name)).size,36);
 assert(!html.includes('id="localQuick"')&&!html.includes('data-do="localHost"'));
 console.log('PASS 500 HP training, limited healing, unique names and clean menu');
+const modeFor=async(deviceMemory,hardwareConcurrency)=>{
+ const module=await import(url('const navigator={deviceMemory:'+deviceMemory+',hardwareConcurrency:'+hardwareConcurrency+'};'+mod('catalog')));
+ return module.lightMode;
+};
+const constrained=await modeFor(2,8);
+assert(constrained('Auto'));assert(!constrained('High'));assert(!constrained('Medium'));
+assert((await modeFor(8,4))('Auto'));
+const fast=await modeFor(8,8);
+assert(!fast('Auto'));assert(fast('Low'));
+assert(!(await modeFor(undefined,undefined))('Auto'));
+console.log('PASS graphics auto selection and manual override');
