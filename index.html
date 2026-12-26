@@ -578,6 +578,12 @@ button:disabled{filter:saturate(.37);opacity:.54;cursor:default;pointer-events:n
 @media(max-width:520px){.localHostUi .lhActions,.localHostUi .diagBox{grid-template-columns:1fr}}
 </style>
 <style>
+#lan summary{cursor:pointer;padding:14px 0;color:#60ffde;font:bold 16px Head}
+#lan details{padding:0 10px;border:1px solid #426481;border-radius:10px}
+#lan .lhActions input{min-width:0;width:52%;flex:1}
+#lan #lanRooms{display:grid;grid-template-columns:1fr;padding:6px 0}
+#lan #lanRooms button{width:100%}
+#lan #lanInfo{overflow-wrap:anywhere}
 #localQuick{background:#123846;border:1px solid #4ef0c666;color:#66ffdd;font:18px Head;min-height:41px}
 #lan{gap:10px;text-align:left}#lan label{font:14px system-ui;color:#c1dbef}
 #lan select,#lan input:not([type=checkbox]),#lan textarea{width:100%;color:#fff;min-height:40px;background:#041422;border:1px solid #446584;border-radius:5px;padding:7px;font:16px system-ui;user-select:text;-webkit-user-select:text}
@@ -630,7 +636,7 @@ body:has(#loginScreen:not([hidden])) #faultAlert{top:calc(48px + env(safe-area-i
  function report(area,e,where=''){
   try{
    const msg=clean([e?.code,e?.message||String(e||'Unknown error'),where,e?.stack?.split?.('\n').slice(1,4).join('\n')].filter(Boolean).join(' '));
-   const info='v4.0.0 · '+area+' · '+(navigator.onLine?'online':'offline')+' · '+innerWidth+'×'+innerHeight;
+   const info='v4.1.0 · '+area+' · '+(navigator.onLine?'online':'offline')+' · '+innerWidth+'×'+innerHeight;
    const last=rows[0],now=Date.now(),repeat=last?.msg===msg&&last.info===info&&now-Date.parse(last.time)<10000;
    if(repeat)last.count++;else rows.unshift({msg,info,count:1});
    rows[0].time=new Date(now).toISOString();rows.length=Math.min(rows.length,40);save();
@@ -680,7 +686,7 @@ body:has(#loginScreen:not([hidden])) #faultAlert{top:calc(48px + env(safe-area-i
  <button id="localQuick" disabled>Local Wi-Fi · Offline play</button>
  <button id="guestLogin" >Play as Guest <span>›</span></button>
  <button id="loginInstall" hidden>Install Mobile App</button>
- <small id="authNote" role="status">Sign in with Google or play as Guest. Nearby Wi-Fi rooms support up to 10 players.</small>
+ <small id="authNote" role="status">Play locally as Guest or sign in with Google. Wi-Fi rooms support 2–10 players.</small>
  </div>
 </section>
 <video muted autoplay playsinline hidden id="livePreview"></video>
@@ -2546,7 +2552,7 @@ export const slots=Array.from({length:10},(_,i)=>'p'+i);
 export const people=s=>slots.filter(k=>s[k]?.uid&&s[k].uid!=='-');
 export const alive=s=>people(s).filter(k=>s[k].hp>0);
 export const seat=(s,uid)=>people(s).find(k=>s[k].uid===uid);
-export const VERSION='4.0.0';
+export const VERSION='4.1.0';
 export const weapons=[30,1640,28,2050,36,1850,32,1400,27,1680,32,1920,38,1350,44,1580,48,1880,32,1100,30,1520,39,1650,8,2000,6,1800,12,2450,8,2350,10,2180,5,1720,6,2200,14,2050,5,2850,9,2170,21,1750,7,2470,17,1020,6,1670,24,1280,12,1260,5,1590,15,1100,75,3340,120,3840,10,2680,80,3440,100,3690,14,2920];
 const gunOK=g=>Number.isInteger(g)&&g>=0&&g<36;
 const clean=(v,n)=>String(v||'').replace(/[^a-zA-Z0-9 _-]/g,'').trim().slice(0,n)||'Ranger';
@@ -4285,7 +4291,7 @@ function showMandatoryUpdate(info){
  };
 }
 async function verifyVersion(){
- if(localHost||!playerType||!navigator.onLine)return;
+ if(localHost||!playerType||!navigator.onLine||location.port==='8443')return;
  const info=await checkServerVersion();
  if(info?.version&&info.version!==APP_VERSION)showMandatoryUpdate(info);
 }
@@ -4302,7 +4308,7 @@ if('serviceWorker' in navigator){
   });
  }).catch(e=>window.sbReport('PWA',e));
 }
-function syncOnline(){$('netBanner').hidden=!!localHost||!playerType||navigator.onLine}
+function syncOnline(){$('netBanner').hidden=!!localHost||playerType!=='Google'||navigator.onLine}
 window.addEventListener('online',()=>{syncOnline();verifyVersion()});
 window.addEventListener('offline',syncOnline);
 syncOnline();
@@ -4341,7 +4347,7 @@ function home(){
  </div>
  <div class="deploy">${arToggle()}
  <button class="panel mode" data-do="play"><div class="modeArt"><img src="${globalThis.SB_ASSETS["drone0.webp"]}" alt=""></div><div><small>Drone Range</small><strong>Solo Training</strong></div>${I('drone',21)}</button>
- <button class="primary play" data-do="duel">${I('team',28)}LIVE SHOOT</button>
+ <button class="primary play" data-do="duel">${I('team',28)}WI-FI ROOMS</button>
  </div></div>`;
 }
 let model,stamp='',yaw=-.33,pitch=.172,roll=.144,drag,raf=0;
@@ -4428,11 +4434,11 @@ function settings(){
  <button class="row" data-do="logout">Switch Account <b>${playerType}</b></button>
  <button class="row" data-do="help">How to play ${I('help')}</button>
  <p>Strikebeam AR v${APP_VERSION}. Live servers connect up to 10 players in Public or Private rooms. Video and shirt colors never leave your phone.</p>`,'settings');
- $('callsign').onchange=e=>{P.callsign=e.target.value.trim()||'Ranger';persist();syncUserProfile(P.callsign,playerType==='Google'?'google':'guest');if(page==='career')career()};
+ $('callsign').onchange=e=>{P.callsign=e.target.value.trim()||'Ranger';persist();if(playerType==='Google')syncUserProfile(P.callsign,'google');if(page==='career')career()};
  $('sensitivity').oninput=e=>{o.speed=Number(e.target.value);persist()};
 }
 function help(){
- popup('How to play',`<div class="guide"><h3>${I('team')} Live Shooting (10 Players)</h3><p>Open Live Shoot to join a Public server, create a Public or Private server, or join with an 8-character room code. Choose Solo for free-for-all or 1v1 to 5v5 for teams. Use distinct shirts. Select a player by number, center their shirt and tap Pair. Everyone readies up before the host starts. Teammates are protected. Last surviving side wins.</p>
+ popup('How to play',`<div class="guide"><h3>${I('team')} Live Shooting (10 Players)</h3><p>Open Wi-Fi Rooms. Create a room and exchange QR codes with each guest. With a local Wi-Fi directory connected, create a public or private room or join by 8-character code. Choose Solo for free-for-all or 1v1 to 5v5 for teams. Use distinct shirts. Select a player by number, center their shirt and tap Pair. Everyone readies up before the host starts. Teammates are protected. Last surviving side wins.</p>
  <h3>${I('drone')} Solo Training</h3><p>Practice recoil, optics, and target tracking in Solo Training waves. Use EMP pulses, +25 HP pills, and +40 HP injectors to survive.</p>
  <h3>${I('camera')} Mobile & PWA</h3><p>Tap Install App for full-screen mobile controls and fast launches. Camera video stays strictly on your device.</p></div><button class="primary" data-do="settings">Settings</button>`,'help');
 }
@@ -4451,17 +4457,14 @@ function results(r){
  <div class="prizes">+${xp} XP ${coins(earn)}</div>
  <div class="resultButtons"><button data-do="leave" class="panel">Lobby</button><button data-do="replay" class="primary">Train Again</button></div></div>`,'result');
 }
-function friends(code=''){
- close();
- duel=duelMenu(P,{popup,toast,close,quit:()=>{duel=null;quit()},save:persist,again:()=>friends(),onMandatoryUpdate:showMandatoryUpdate},code);
-}
+function friends(){openLocalHost()}
 async function openLocalHost(){
  if(localHost)return;
- if(playerType){location.replace(location.pathname+'#wifi');location.reload();return}
+ if(playerType==='Google'){location.replace(location.pathname+'#wifi');location.reload();return}
  const login=!playerType;
  close();document.documentElement.setAttribute('data-lan','');
  localHost={exit:()=>{}};syncOnline();
- const quit=()=>{localHost=null;close();document.documentElement.removeAttribute('data-lan');$('match').hidden=true;$('loginScreen').hidden=!login;$('lobby').hidden=login;syncOnline()};
+ const quit=()=>{localHost=null;close();document.documentElement.removeAttribute('data-lan');$('match').hidden=true;$('loginScreen').hidden=!login;$('lobby').hidden=login;if(!login)go('home');syncOnline()};
  try{
   const {localMenu}=await import(location.origin+'/lan/play.js');
   $('loginScreen').hidden=true;
@@ -4579,7 +4582,7 @@ async function signOut(){
 $('guestLogin').onclick=async()=>{
  const btn=$('googleLogin'),guest=$('guestLogin');
  btn.disabled=guest.disabled=true;note.textContent='Entering as Guest…';
- try{enter(await guestLogin())}
+ try{enter(null)}
  catch{enter(null)}
  finally{btn.disabled=guest.disabled=false}
 };

@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'strikebeam-v4.0.0';
+const CACHE_VERSION = 'strikebeam-v4.1.0';
 const SHELL_ASSETS = [
   '/',
   '/lan/play.js','/lan/pose.task','/lan/vision_bundle.mjs',

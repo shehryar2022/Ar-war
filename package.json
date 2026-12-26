@@ -1,14 +1,15 @@
 {
   "name": "strikebeam-ar",
-  "version": "4.0.0",
+  "version": "4.1.0",
   "private": true,
   "type": "module",
   "scripts": {
+    "wifi":"node scripts/directory.mjs",
     "dev": "node server.js",
     "start": "node server.js",
     "build": "node scripts/build.mjs",
     "lint": "node --check server.js && node --check scripts/build.mjs && node --check api/health.js && node --check api/version.js && node --check api/network-info.js && node --check api/firebase-config.js",
-    "test": "npm run build && node test/pwa.mjs && node test/game.mjs && node test/socket.mjs && node test/localhost.mjs && node test/lan.mjs",
+    "test": "npm run build && node test/pwa.mjs && node test/game.mjs && node test/socket.mjs && node test/localhost.mjs && node test/lan.mjs && node test/directory.mjs",
     "test:rules": "node test/security.mjs && node test/clients.mjs"
   },
   "dependencies": {
