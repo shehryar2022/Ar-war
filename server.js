@@ -90,6 +90,7 @@ app.get('/api/firebase-config', (_req, res) => {
   });
 });
 
+app.use('/lan', express.static(path.join(__dirname,'dist/lan')));
 const indexPath = path.join(__dirname, 'index.html');
 
 app.get(['/', '/index.html'], (_req, res) => {

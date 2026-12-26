@@ -38,3 +38,4 @@ if (fs.existsSync(publicDir)) {
 }
 
 console.log(`Built Strikebeam AR static bundle in ${distDir}`);
+await import('./offline.mjs');

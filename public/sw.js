@@ -1,6 +1,9 @@
-const CACHE_VERSION = 'strikebeam-v3.0.2';
+const CACHE_VERSION = 'strikebeam-v4.0.0';
 const SHELL_ASSETS = [
   '/',
+  '/lan/play.js','/lan/pose.task','/lan/vision_bundle.mjs',
+  '/lan/wasm/vision_wasm_internal.js','/lan/wasm/vision_wasm_internal.wasm',
+  '/lan/wasm/vision_wasm_nosimd_internal.js','/lan/wasm/vision_wasm_nosimd_internal.wasm',
   '/manifest.webmanifest',
   '/icon.svg',
   '/pwa-192x192.png',
@@ -12,7 +15,7 @@ const SHELL_ASSETS = [
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_VERSION)
-      .then((cache) => Promise.allSettled(SHELL_ASSETS.map((url) => cache.add(url))))
+      .then((cache) => Promise.all(SHELL_ASSETS.map((url) => cache.add(url))))
       .then(() => self.skipWaiting())
   );
 });
@@ -42,6 +45,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  if(url.pathname.startsWith('/lan/')){event.respondWith(caches.open(CACHE_VERSION).then(c=>c.match(url.pathname)).then(r=>r||fetch(req)));return}
   // Network-first for HTML documents so mandatory updates arrive immediately
   if (req.mode === 'navigate' || url.pathname === '/' || url.pathname === '/index.html') {
     event.respondWith(

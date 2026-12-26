@@ -1,4 +1,4 @@
-const APP_VERSION = '3.0.2';
+const APP_VERSION = '4.0.0';
 
 export default function handler(_req, res) {
   res.setHeader('Cache-Control', 'no-store, max-age=0');
