@@ -14,7 +14,7 @@ function validState(s,room,me){
   const live=l.filter(p=>p.alive);
   if(s.action!=='end'||s.winnerUid!==(live[0]?.uid||'draw')||s.winningTeam!==(live[0]?.team||'')||new Set(live.map(p=>p.team||p.uid)).size>1)return false;
  }else if(s.action==='end'||s.winningTeam!=='')return false;
- return s.hostUid===l[0].uid&&l.every((p,i)=>s.players[p.uid]===p&&p.slot===i&&p.team===(s.size?(i%2?'B':'A'):null)&&p.alive===(p.hp>0)&&p.hp<=100&&p.kills<l.length&&p.ammo<=120&&p.reserve<=120&&[0,1].includes(p.pill)&&[0,1].includes(p.stim)&&typeof p.online==='boolean'&&[p.hp,p.kills,p.seq,p.shot,p.reload,p.ammo,p.reserve,p.healAt].every(x=>Number.isSafeInteger(x)&&x>=0))&&(!s.winnerUid||s.winnerUid==='draw'||idOK(s.winnerUid)&&s.players[s.winnerUid]?.alive);
+ return s.hostUid===l[0].uid&&l.every((p,i)=>s.players[p.uid]===p&&p.slot===i&&p.team===(s.size?(i%2?'B':'A'):null)&&p.alive===(p.hp>0)&&p.hp<=500&&p.kills<l.length&&p.ammo<=120&&p.reserve<=120&&[0,1].includes(p.pill)&&[0,1].includes(p.stim)&&typeof p.online==='boolean'&&[p.hp,p.kills,p.seq,p.shot,p.reload,p.ammo,p.reserve,p.healAt].every(x=>Number.isSafeInteger(x)&&x>=0))&&(!s.winnerUid||s.winnerUid==='draw'||idOK(s.winnerUid)&&s.players[s.winnerUid]?.alive);
 }
 export function localMenu(P,{popup,close,toast,quit,DuelBattle,GUNS,liveCredits}){
  let host=false,teams=false,room='',me='',self,roster=[],pending,up,round,battle,ended=false,closed=false;
@@ -227,10 +227,10 @@ export function localMenu(P,{popup,close,toast,quit,DuelBattle,GUNS,liveCredits}
      else{stop();return}
     }
    }
-   const label=host?'Host · '+(links.filter(p=>!p.off).length)+' peers':up?.off?'Reconnecting…':'Host';
+   const label=battle?'':host?'Host · '+(links.filter(p=>!p.off).length)+' peers':up?.off?'Reconnecting…':'Host';
    const rtt=links.filter(p=>!p.off&&p.rtt!=null).map(p=>p.rtt);
    const el=$('lanPing')||$('lanRTT');
-   if(el)el.textContent=label+' · '+(rtt.length?(host?'max ':'')+Math.max(...rtt)+' ms RTT':'RTT pending');
+   if(el)el.textContent=(label?label+' · ':'')+(rtt.length?(host?'max ':'')+Math.max(...rtt)+' ms RTT':'RTT pending');
   }
   if(!battle||!client.connected||!client.state.players[me].alive)return;
   const s=battle.s,rect=battle.tracker?.rect;
@@ -375,7 +375,7 @@ export function localMenu(P,{popup,close,toast,quit,DuelBattle,GUNS,liveCredits}
  try{const old=JSON.parse(localStorage.getItem('sb.lan.kit'));if(profileOK(old))Object.assign(kit,old)}catch{}
  const choices=id=>GUNS.map(g=>`<option value="${g.id}" ${g.id===id?'selected':''}>${g.name}</option>`).join('');
  popup('Local Wi-Fi · Rooms',`<div id="lan" class="localHostUi">
- <div class="lhWarn">2–10 players · Same Wi-Fi or hotspot · Pair by QR without a server.</div>
+ <div class="lhWarn">500 HP · 2–10 players · Same Wi-Fi or hotspot · Pair by QR without a server.</div>
  <label>Callsign <input maxlength="14" id="lanCall"></label>
  <div class="kit"><label>Primary<select id="lanPrimary">${choices(kit.gun)}</select></label><label>Backup<select id="lanBackup">${choices(kit.spare)}</select></label></div>
  <label><input type="checkbox" id="lanTeams"> Host teams · otherwise free-for-all</label>

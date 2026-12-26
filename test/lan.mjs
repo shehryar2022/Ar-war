@@ -42,7 +42,7 @@ for(const count of [2,4,6,10]){
  r.pair(a,b);assert(!r.act(a,{...shot(b,1,base),n:2,aim:{...aim,x:.95}},base));
  assert(!r.act(a,{...shot(b,1,base),n:3},base+3000));
  assert(r.act(a,{...shot(b,1,base),n:4},base));r.flush(base+90,noop);
- assert(r.act(b,{op:'pill',t:base+100,n:1},base+100));assert.equal(r.s.players[b].hp,81);
+ assert(r.act(b,{op:'pill',t:base+100,n:1},base+100));assert.equal(r.s.players[b].hp,405);
  assert(r.act(a,{op:'swap',n:5,t:base+200},base+200));
  assert.equal(r.s.players[a].gun,6);assert.equal(r.s.players[a].reserve,5);
  assert(!r.act(a,{op:'kill',n:6,t:base+250},base+250));
@@ -58,4 +58,17 @@ for(const ms of [20,50,100,200,400]){
   assert(r.act(a,m,delivery));assert(!r.act(a,m,delivery+10));r.flush(delivery+81,noop);
  }
  assert.equal(r.s.winnerUid,a);console.log('SIM',ms,'ms one-way + jitter,',lost,'lost then retransmitted; result OK');
+}
+{
+ const [r,a,b]=setup(2);r.pair(a,b);
+ assert.equal(r.s.players[a].hp,500);
+ assert(r.act(a,shot(b,1,base),base));r.flush(base+90,noop);
+ assert.equal(r.s.players[b].hp,280);
+ assert(r.act(b,{op:'stim',n:1,t:base+100},base+100));assert.equal(r.s.players[b].hp,480);
+ for(let i=0;i<8;i++){
+  const t=base+200*(i+1);
+  assert(r.act(a,{op:'swap',n:2+i,t},t));
+  assert.equal(r.s.players[a].ammo,i%2?5:38);
+ }
+ console.log('PASS LAN 500 HP, damage, injector and 8 consecutive swaps with separate ammo');
 }

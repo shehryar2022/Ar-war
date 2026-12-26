@@ -9,7 +9,7 @@ export const fresh=(m,n,t)=>Number.isSafeInteger(m.n)&&m.n>n&&Number.isSafeInteg
 export function profile(uid,p,slot,teams){
  if(!profileOK(p)||!idOK(uid))throw Error('Invalid player or loadout');
  return {uid,name:p.name,slot,team:teams?(slot%2?'B':'A'):null,gun:p.gun,spare:p.spare,
-  ammo:weapons[2*p.gun],reserve:weapons[2*p.spare],hp:100,alive:true,kills:0,shot:0,seq:0,
+  ammo:weapons[2*p.gun],reserve:weapons[2*p.spare],hp:500,alive:true,kills:0,shot:0,seq:0,
   reload:0,pill:1,stim:1,healAt:0,ready:true,online:true};
 }
 export function create(code,roster,teams,now){
@@ -38,18 +38,18 @@ export class Round{
    if(k==='hit'){
     if(!idOK(m.targetUid)||!b?.alive||!b.online||a===b||s.size&&a.team===b.team||!this.paired.get(id)?.has(b.uid))return false;
     if(!Number.isFinite(m.lockAge)||m.lockAge<0||m.lockAge>=280||!validAim(m.aim)||m.aim.inBox!==true||m.aim.conf<.45)return false;
-    this.batch.push({a,b,d:damage[cat],at:t});
+    this.batch.push({a,b,d:damage[cat]*5,at:t});
    }
    a.ammo--;a.shot=t;a.seq++;
   }else if(k==='swap'){
    if(t<a.reload)return false;
-   [a.gun,a.spare]=[a.spare,a.gun];[a.ammo,a.reserve]=[a.reserve,a.ammo];a.reload=t+450;
+   [a.gun,a.spare]=[a.spare,a.gun];[a.ammo,a.reserve]=[a.reserve,a.ammo];a.reload=t+180;
   }else if(k==='reload'){
    if(t<a.reload||a.ammo>=weapons[a.gun*2])return false;
    a.ammo=weapons[a.gun*2];a.reload=t+weapons[a.gun*2+1];
   }else{
-   if(!a[k]||a.hp===100||t-a.healAt<6000||this.batch.some(x=>x.b===a))return false;
-   a.hp=Math.min(100,a.hp+(k==='stim'?40:25));a[k]=0;a.healAt=t;
+   if(!a[k]||a.hp===500||t-a.healAt<6000||this.batch.some(x=>x.b===a))return false;
+   a.hp=Math.min(500,a.hp+(k==='stim'?200:125));a[k]=0;a.healAt=t;
   }
   this.update(k==='hit'?'fire':k,id);
   return true;
